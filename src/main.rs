@@ -1,0 +1,751 @@
+//! [Ratatui]: https://github.com/ratatui/ratatui
+
+use crossterm::event::{self, Event, KeyCode, KeyEventKind};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Modifier, Stylize};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, List, ListState, Paragraph, Wrap};
+
+use std::fs::File;
+use std::fs::OpenOptions;
+use std::io::prelude::*;
+use std::io::{BufReader, Lines, Result};
+
+pub struct Vec2 {
+    x: usize,
+    y: usize,
+}
+
+pub struct TextFile {
+    text: Vec<String>,
+    cursor_pos: Vec2,
+    name: String,
+    path: String,
+}
+
+pub struct TextLine {
+    text: String,
+    cursor_pos: Vec2,
+}
+
+fn build_text_file(name: String, path: String) -> TextFile {
+    return TextFile {
+        text: vec![String::from("")],
+        cursor_pos: Vec2 { x: 0, y: 0 },
+        name: name,
+        path: path,
+    };
+}
+
+fn build_text_line() -> TextLine {
+    return TextLine {
+        text: String::from(""),
+        cursor_pos: Vec2 { x: 0, y: 0 },
+    };
+}
+
+impl TextLine {
+    fn reset(&mut self) {
+        self.text = "".to_string();
+        self.cursor_pos = Vec2 { x: 0, y: 0 };
+    }
+}
+
+fn main() -> color_eyre::Result<()> {
+    color_eyre::install()?;
+
+    let mut typing_state = 0;
+
+    let mut open_file: TextFile = build_text_file(
+        "Test.txt".to_string(),
+        "C:\\Users\\blank\\Downloads\\".to_string(),
+    );
+
+    let mut command_text: TextLine = build_text_line();
+    let mut command_result: String = "".to_string();
+
+    let mut swapped_to_editing = false;
+
+    ratatui::run(|terminal| {
+        loop {
+            terminal.draw(|frame| {
+                render(
+                    frame,
+                    &open_file,
+                    &typing_state,
+                    &command_text,
+                    &command_result,
+                )
+            })?;
+            match event::read()? {
+                Event::Key(key) if key.kind == KeyEventKind::Release => {
+                    if typing_state >= 1 {
+                        match key.code {
+                            KeyCode::Char('i') => {
+                                swapped_to_editing = false;
+                                typing_state = 1;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Event::Key(key) if key.kind == KeyEventKind::Press => {
+                    if typing_state == -1 {
+                        // COMMAND MODE
+                        match key.code {
+                            KeyCode::Char(c) => {
+                                if !swapped_to_editing {
+                                    if command_text.text.len() != 0 {
+                                        command_text.cursor_pos.x += 1;
+
+                                        if command_text.cursor_pos.x == command_text.text.len() + 1
+                                        {
+                                            command_text.text.push(c);
+                                        } else {
+                                            command_text
+                                                .text
+                                                .insert(command_text.cursor_pos.x - 1, c);
+                                        }
+                                    } else {
+                                        command_text.text.push(c);
+                                        command_text.cursor_pos.x += 1;
+                                    }
+                                }
+                            }
+                            KeyCode::Esc => {
+                                typing_state = 0;
+                                command_text.reset();
+                            }
+                            KeyCode::Enter => {
+                                let mut is_basic = true;
+
+                                // Basic commands
+                                match command_text.text.as_str() {
+                                    "gavia immer" => {
+                                        open_file.text[0] = "what a common loon...".to_string();
+                                        open_file.cursor_pos.y = 0;
+                                        open_file.cursor_pos.x = "what a common loon...".len();
+                                    }
+                                    "write" => {
+                                        match write_file(
+                                            &open_file.text,
+                                            &open_file.path,
+                                            &open_file.name,
+                                        ) {
+                                            Ok(_) => {
+                                                command_result =
+                                                    format!("Content written successfully.");
+                                            }
+                                            Err(e) => {
+                                                command_result =
+                                                    format!("Error writing to file: {}", e);
+                                            }
+                                        }
+                                    }
+                                    _ => {
+                                        is_basic = false;
+                                    }
+                                }
+
+                                // Commands with aguments
+                                if !is_basic {
+                                    let mut command = "".to_string();
+                                    let mut argument = "".to_string();
+                                    let mut is_arg = false;
+
+                                    for index in 0..command_text.text.len() {
+                                        if command_text.text.as_bytes()[index] as char == ':' {
+                                            is_arg = true;
+                                        }
+                                        if is_arg {
+                                            argument
+                                                .push(command_text.text.as_bytes()[index] as char);
+                                        } else {
+                                            command
+                                                .push(command_text.text.as_bytes()[index] as char);
+                                        }
+                                    }
+
+                                    if argument == "" {
+                                        command_result = format!("No argument provided.");
+                                    } else {
+                                        argument.remove(0);
+
+                                        match command.as_str() {
+                                            "rename" => {
+                                                open_file.name = argument.clone();
+                                                command_result =
+                                                    format!("Renamed file to: {}", argument);
+                                            }
+                                            "relocate" => {
+                                                open_file.path = argument.clone();
+                                                command_result =
+                                                    format!("Relocated file to: {}", argument);
+                                            }
+                                            "read" => {
+                                                match read_file(&mut open_file.text, &argument) {
+                                                    Ok([path, name]) => {
+                                                        command_result =
+                                                            format!("Content read successfully.");
+
+                                                        open_file.path = path;
+                                                        open_file.name = name;
+                                                    }
+                                                    Err(e) => {
+                                                        command_result =
+                                                            format!("Error reading file: {}", e);
+                                                    }
+                                                }
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                }
+
+                                command_text.reset();
+                                typing_state = 0;
+                            }
+                            KeyCode::Backspace => {
+                                if command_text.cursor_pos.x <= command_text.text.len()
+                                    && command_text.cursor_pos.x != 0
+                                {
+                                    command_text.text.remove(command_text.cursor_pos.x - 1);
+                                    if command_text.cursor_pos.x > 0 {
+                                        command_text.cursor_pos.x -= 1;
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    } else if typing_state == 0 {
+                        // NORMAL MODE
+                        match key.code {
+                            KeyCode::Char('q') | KeyCode::Esc => break Ok(()),
+                            KeyCode::Char('i') => {
+                                typing_state = 1;
+                                swapped_to_editing = true;
+                            }
+                            KeyCode::Char('h') => {
+                                cursor_left(&open_file.text, &mut open_file.cursor_pos)
+                            }
+                            KeyCode::Char('l') => {
+                                cursor_right(&open_file.text, &mut open_file.cursor_pos)
+                            }
+                            KeyCode::Char('k') => {
+                                cursor_up(&open_file.text, &mut open_file.cursor_pos)
+                            }
+                            KeyCode::Char('j') => {
+                                cursor_down(&open_file.text, &mut open_file.cursor_pos)
+                            }
+                            KeyCode::Char(' ') => {
+                                typing_state = -1;
+                                command_result = "".to_string();
+                            }
+                            _ => {}
+                        }
+                    } else if typing_state >= 1 {
+                        // EDITING MODE
+                        match key.code {
+                            KeyCode::Esc => typing_state = 0,
+                            KeyCode::Char(c) => {
+                                if !swapped_to_editing {
+                                    if open_file.text[open_file.cursor_pos.y].len() != 0 {
+                                        open_file.cursor_pos.x += 1;
+
+                                        if open_file.cursor_pos.x
+                                            == open_file.text[open_file.cursor_pos.y].len() + 1
+                                        {
+                                            open_file.text[open_file.cursor_pos.y].push(c);
+                                        } else {
+                                            open_file.text[open_file.cursor_pos.y]
+                                                .insert(open_file.cursor_pos.x - 1, c);
+                                        }
+                                    } else {
+                                        open_file.text[open_file.cursor_pos.y].push(c);
+                                        open_file.cursor_pos.x += 1;
+                                    }
+                                }
+                            }
+                            KeyCode::Tab => {
+                                if !swapped_to_editing {
+                                    let spaces_to_next_tab =
+                                        f32::ceil((open_file.cursor_pos.x as f32 + 0.1) / 4.0)
+                                            as usize
+                                            * 4
+                                            - open_file.cursor_pos.x as usize;
+                                    if open_file.text[open_file.cursor_pos.y].len() != 0 {
+                                        open_file.cursor_pos.x += spaces_to_next_tab;
+
+                                        if open_file.cursor_pos.x
+                                            == open_file.text[open_file.cursor_pos.y].len()
+                                                + spaces_to_next_tab
+                                        {
+                                            open_file.text[open_file.cursor_pos.y]
+                                                .push_str(" ".repeat(spaces_to_next_tab).as_str());
+                                        } else {
+                                            open_file.text[open_file.cursor_pos.y].insert_str(
+                                                open_file.cursor_pos.x - 1,
+                                                " ".repeat(spaces_to_next_tab).as_str(),
+                                            );
+                                        }
+                                    } else {
+                                        open_file.text[open_file.cursor_pos.y]
+                                            .push_str(" ".repeat(spaces_to_next_tab).as_str());
+                                        open_file.cursor_pos.x += spaces_to_next_tab;
+                                    }
+                                }
+                            }
+                            KeyCode::Backspace => {
+                                if open_file.cursor_pos.x
+                                    <= open_file.text[open_file.cursor_pos.y].len()
+                                    && open_file.cursor_pos.x != 0
+                                {
+                                    open_file.text[open_file.cursor_pos.y]
+                                        .remove(open_file.cursor_pos.x - 1);
+                                    if open_file.cursor_pos.x > 0 {
+                                        open_file.cursor_pos.x -= 1;
+                                    }
+                                } else if open_file.cursor_pos.x == 0 && open_file.cursor_pos.y != 0
+                                {
+                                    let next_ln: String =
+                                        open_file.text[open_file.cursor_pos.y].clone();
+
+                                    open_file.cursor_pos.x =
+                                        open_file.text[open_file.cursor_pos.y - 1].len();
+                                    open_file.text[open_file.cursor_pos.y - 1]
+                                        .push_str(next_ln.as_str());
+
+                                    open_file.text.remove(open_file.cursor_pos.y);
+
+                                    open_file.cursor_pos.y -= 1;
+                                }
+                            }
+                            KeyCode::Delete => {
+                                if open_file.cursor_pos.x
+                                    < open_file.text[open_file.cursor_pos.y].len()
+                                {
+                                    open_file.text[open_file.cursor_pos.y]
+                                        .remove(open_file.cursor_pos.x);
+                                } else if open_file.cursor_pos.x
+                                    == open_file.text[open_file.cursor_pos.y].len()
+                                    && open_file.cursor_pos.y != open_file.text.len() - 1
+                                {
+                                    let next_ln: String =
+                                        open_file.text[open_file.cursor_pos.y + 1].clone();
+                                    open_file.text[open_file.cursor_pos.y]
+                                        .push_str(next_ln.as_str());
+
+                                    open_file.text.remove(open_file.cursor_pos.y + 1);
+                                }
+                            }
+                            KeyCode::Enter => {
+                                if open_file.cursor_pos.y < 99999999 {
+                                    if open_file.cursor_pos.x
+                                        < open_file.text[open_file.cursor_pos.y].len()
+                                    {
+                                        let line = open_file.text[open_file.cursor_pos.y].clone();
+                                        let (before, after) = line.split_at(open_file.cursor_pos.x);
+
+                                        open_file.text[open_file.cursor_pos.y] = before.to_string();
+                                        open_file
+                                            .text
+                                            .insert(open_file.cursor_pos.y + 1, after.to_string());
+                                    } else {
+                                        if open_file.cursor_pos.y < open_file.text.len() {
+                                            open_file.text.insert(
+                                                open_file.cursor_pos.y + 1,
+                                                String::from(""),
+                                            );
+                                        } else {
+                                            open_file.text.push(String::from(""));
+                                        }
+                                    }
+
+                                    open_file.cursor_pos.y += 1;
+                                    open_file.cursor_pos.x = 0;
+                                }
+                            }
+
+                            _ => {}
+                        }
+                    }
+                    match key.code {
+                        // CURSOR MOVEMENT FOR TEXT
+                        KeyCode::Left => cursor_left(&open_file.text, &mut open_file.cursor_pos),
+                        KeyCode::Right => cursor_right(&open_file.text, &mut open_file.cursor_pos),
+                        KeyCode::Up => cursor_up(&open_file.text, &mut open_file.cursor_pos),
+                        KeyCode::Down => cursor_down(&open_file.text, &mut open_file.cursor_pos),
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+    })
+}
+
+/// Render the UI.
+fn render(
+    frame: &mut Frame,
+    text_file: &TextFile,
+    typing_state: &i32,
+    command_text: &TextLine,
+    command_result: &String,
+) {
+    let vertical = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Fill(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .spacing(0);
+    let horizontal = Layout::horizontal([Constraint::Length(20), Constraint::Fill(1)]).spacing(1);
+    let [top, main, bottom, last_cmd] = frame.area().layout(&vertical);
+    let [left, right] = main.layout(&horizontal);
+
+    // Body / text file data
+    render_text_data(
+        frame,
+        right,
+        &text_file.text,
+        "Text".to_string(),
+        true,
+        &text_file.cursor_pos,
+    );
+
+    render_wrapped_paragraph(frame, left, String::from(""), String::from("Files"));
+
+    // Title / Name of open file
+    let title = Line::from_iter([
+        Span::from("File open: '"),
+        Span::from(text_file.path.clone()),
+        Span::from(text_file.name.clone()).bold(),
+        Span::from("'"),
+        Span::from(" (Press '"),
+        Span::from("q").bold(),
+        Span::from("'/'"),
+        Span::from("esc").bold(),
+        Span::from("' to quit)"),
+    ]);
+    frame.render_widget(title.centered(), top);
+
+    // Footers
+    let footer = Line::from_iter([
+        Span::from("'").not_bold(),
+        Span::from("i").bold(),
+        Span::from("' to enter editing. '").not_bold(),
+        Span::from("esc").bold(),
+        Span::from("' to exit editing.'").not_bold(),
+    ]);
+    frame.render_widget(footer.centered(), bottom);
+
+    let bottom_right = Line::from_iter([
+        Span::from("Cursor pos: ").not_bold(),
+        Span::from(text_file.cursor_pos.x.to_string()).bold(),
+        Span::from(":").not_bold(),
+        Span::from(text_file.cursor_pos.y.to_string()).bold(),
+    ]);
+    frame.render_widget(bottom_right.right_aligned(), bottom);
+
+    let mode_text: String;
+
+    if typing_state >= &mut 1 {
+        mode_text = String::from("--INSERT--");
+    } else if typing_state == &mut -1 {
+        mode_text = String::from("--CMDMDE--");
+    } else {
+        mode_text = String::from("--NORMAL--");
+    }
+
+    let bottom_left = Line::from(Span::from(mode_text).bold());
+    frame.render_widget(bottom_left.left_aligned(), bottom);
+
+    let mut cmd_text: String;
+    if command_text.text == "".to_string() && command_result != &"".to_string() {
+        cmd_text = command_result.clone();
+        cmd_text.insert_str(0, ">> ");
+    } else {
+        cmd_text = command_text.text.clone();
+        cmd_text.insert_str(0, ">> ");
+    }
+
+    render_line_data(frame, last_cmd, &cmd_text, false, &command_text.cursor_pos);
+}
+
+/// Render a list.
+pub fn render_list(frame: &mut Frame, area: Rect, list_state: &mut ListState) {
+    let items = ["Encoder [1]", "Decoder [2]", "Quit    [q]"];
+    let list = List::new(items)
+        .style(Color::White)
+        .highlight_style(Modifier::REVERSED)
+        .highlight_symbol(">> ");
+
+    frame.render_stateful_widget(list, area, list_state);
+}
+
+/// Has the option to display a cursor at a given position.
+pub fn render_text_data(
+    frame: &mut Frame,
+    area: Rect,
+    text: &Vec<String>,
+    title: String,
+    show_cursor: bool,
+    cursor_pos: &Vec2,
+) {
+    let mut lines: Vec<Line> = vec![Line::from("")];
+    for line in 0..text.len() {
+        if line == cursor_pos.y {
+            let cursor_line: Line;
+
+            if show_cursor {
+                if cursor_pos.x > text[line].len() {
+                    cursor_line =
+                        Line::from_iter([Span::from(text[line].clone()), Span::from(" ")]);
+                } else if cursor_pos.x == text[line].len() {
+                    cursor_line = Line::from_iter([
+                        Span::from(text[line].clone()),
+                        Span::from(" ").style(Modifier::REVERSED),
+                    ]);
+                } else {
+                    let mut begin_text = text[line].clone();
+                    let mut end_text = begin_text.split_off(cursor_pos.x);
+                    let mut cursor_text = String::from("");
+                    if end_text.len() > 0 {
+                        cursor_text = end_text.remove(0).to_string();
+                    }
+
+                    cursor_line = Line::from_iter([
+                        Span::from(begin_text),
+                        Span::from(cursor_text).style(Modifier::REVERSED),
+                        Span::from(end_text),
+                    ]);
+                }
+            } else {
+                cursor_line = Line::from(Span::from(text[line].clone()));
+            }
+
+            if line == 0 {
+                lines[0] = cursor_line;
+            } else {
+                lines.push(cursor_line);
+            }
+        } else {
+            if line == 0 {
+                lines[0] = Line::from(Span::from(text[line].clone()));
+            } else {
+                lines.push(Line::from(Span::from(text[line].clone())));
+            }
+        }
+    }
+
+    let paragraph = Paragraph::new(lines)
+        .style(Color::White)
+        .scroll((0, 0))
+        .block(Block::bordered().title(title));
+
+    frame.render_widget(paragraph, area);
+}
+
+/// Has the option to display a cursor at a given position.
+pub fn render_line_data(
+    frame: &mut Frame,
+    area: Rect,
+    text: &String,
+    show_cursor: bool,
+    cursor_pos: &Vec2,
+) {
+    let cursor_line: Line;
+
+    if show_cursor {
+        if cursor_pos.x > text.len() {
+            cursor_line = Line::from_iter([Span::from(text.clone()), Span::from(" ")]);
+        } else if cursor_pos.x == text.len() {
+            cursor_line = Line::from_iter([
+                Span::from(text.clone()),
+                Span::from(" ").style(Modifier::REVERSED),
+            ]);
+        } else {
+            let mut begin_text = text.clone();
+            let mut end_text = begin_text.split_off(cursor_pos.x);
+            let mut cursor_text = String::from("");
+            if end_text.len() > 0 {
+                cursor_text = end_text.remove(0).to_string();
+            }
+
+            cursor_line = Line::from_iter([
+                Span::from(begin_text),
+                Span::from(cursor_text).style(Modifier::REVERSED),
+                Span::from(end_text),
+            ]);
+        }
+    } else {
+        cursor_line = Line::from(Span::from(text.clone()));
+    }
+
+    let paragraph = Paragraph::new(cursor_line)
+        .style(Color::White)
+        .scroll((0, 0));
+
+    frame.render_widget(paragraph, area);
+}
+
+/// Render a long paragraph that wraps text.
+pub fn render_wrapped_paragraph(frame: &mut Frame, area: Rect, text: String, title: String) {
+    let paragraph = Paragraph::new(Line::from(Span::from(text)))
+        .style(Color::White)
+        .scroll((0, 0))
+        .wrap(Wrap { trim: true })
+        .block(Block::bordered().title(title));
+
+    frame.render_widget(paragraph, area);
+}
+
+pub fn cursor_down(text: &Vec<String>, cursor_pos: &mut Vec2) {
+    if cursor_pos.y < text.len() - 1 && cursor_pos.y < 100000000 {
+        if cursor_pos.x < text[cursor_pos.y + 1].len() {
+            cursor_pos.y += 1;
+        } else if text[cursor_pos.y + 1].len() == 0 {
+            cursor_pos.x = 0;
+            cursor_pos.y += 1;
+        } else {
+            cursor_pos.x = text[cursor_pos.y + 1].len();
+            cursor_pos.y += 1;
+        }
+    } else if text[cursor_pos.y].len() != 0 && cursor_pos.y == text.len() - 1 {
+        cursor_pos.x = text[cursor_pos.y].len();
+    }
+}
+
+pub fn cursor_up(text: &Vec<String>, cursor_pos: &mut Vec2) {
+    if cursor_pos.y > 0 {
+        if cursor_pos.x < text[cursor_pos.y - 1].len() {
+            cursor_pos.y -= 1;
+        } else if text[cursor_pos.y - 1].len() == 0 {
+            cursor_pos.x = text[cursor_pos.y - 1].len();
+            cursor_pos.y -= 1;
+        } else {
+            cursor_pos.x = text[cursor_pos.y - 1].len();
+            cursor_pos.y -= 1;
+        }
+    } else if cursor_pos.y == 0 {
+        cursor_pos.x = 0;
+    }
+}
+
+pub fn cursor_left(text: &Vec<String>, cursor_pos: &mut Vec2) {
+    if cursor_pos.x > 0 {
+        cursor_pos.x -= 1;
+    } else if cursor_pos.x == 0 && cursor_pos.y > 0 {
+        cursor_pos.y -= 1;
+        cursor_pos.x = text[cursor_pos.y].len();
+    }
+}
+
+pub fn cursor_right(text: &Vec<String>, cursor_pos: &mut Vec2) {
+    if text[cursor_pos.y].len() != 0
+        && cursor_pos.x < (text[cursor_pos.y].len())
+        && cursor_pos.x < 100000000
+    {
+        cursor_pos.x += 1;
+    } else if cursor_pos.x == text[cursor_pos.y].len() && cursor_pos.y < text.len() - 1 {
+        cursor_pos.y += 1;
+        cursor_pos.x = 0;
+    }
+}
+
+/// Writes/overwrites a text file with input data.
+pub fn write_file(text: &Vec<String>, path: &String, name: &String) -> Result<()> {
+    if text.len() > 1 {
+        let file_path = path.clone() + name.clone().as_str();
+        let mut result: Result<()>;
+        let mut line: usize = 1;
+
+        let mut file = File::create(&file_path)?;
+        result = file.write_all(text[0].as_str().as_bytes());
+
+        let mut file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(true)
+            .open(&file_path)?;
+
+        while result.is_ok() && line < text.len() {
+            result = file.write_all(text[line].as_bytes());
+            line += 1;
+        }
+
+        return result;
+    } else {
+        let file_path = path.clone() + name.clone().as_str();
+        let result: Result<()>;
+
+        let mut file = File::create(file_path)?;
+        result = file.write_all(text[0].as_str().as_bytes());
+
+        return result;
+    }
+}
+
+fn read_lines(file_path: &str) -> Result<Lines<BufReader<File>>> {
+    let file = File::open(file_path)?;
+    Ok(BufReader::new(file).lines())
+}
+
+pub fn read_file(output_text: &mut Vec<String>, file_path: &String) -> Result<[String; 2]> {
+    let result: Result<[String; 2]>;
+    let mut index: usize = 0;
+
+    match read_lines(&file_path) {
+        Ok(lines) => {
+            let output: [String; 2] = seperate_path(&file_path);
+
+            result = Ok(output);
+            for line in lines {
+                if let Ok(ip) = line {
+                    output_text[index] = ip;
+                    index += 1;
+                }
+            }
+        }
+        Err(e) => result = Err(e),
+    }
+
+    return result;
+}
+
+fn seperate_path(file_path: &String) -> [String; 2] {
+    let mut path = "".to_string();
+    let mut name = "".to_string();
+    let mut is_path = false;
+
+    for i in 0..file_path.len() {
+        let index = file_path.len() - 1 - i;
+        if file_path.as_bytes()[index] as char == '\\' {
+            is_path = true;
+        }
+        if is_path {
+            path.insert(0, file_path.as_bytes()[index] as char);
+        } else {
+            name.insert(0, file_path.as_bytes()[index] as char);
+        }
+    }
+
+    return [path, name];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_seperate_path() {
+        assert_eq!(
+            seperate_path(&"C:\\Users\\no_u\\Downloads\\hello.py".to_string()),
+            [
+                "C:\\Users\\no_u\\Downloads\\".to_string(),
+                "hello.py".to_string()
+            ]
+        )
+    }
+}
