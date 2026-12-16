@@ -105,11 +105,27 @@ fn main() -> color_eyre::Result<()> {
                 Event::Key(key)
                     if key.modifiers == KeyModifiers::SHIFT && key.kind == KeyEventKind::Press =>
                 {
-                    if typing_state == 0 {
-                        match key.code {
-                            KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down => {}
-                            _ => {}
+                    match key.code {
+                        // CURSOR MOVEMENT FOR TEXT
+                        KeyCode::Left => {
+                            cursor_left(&open_file.text, &mut open_file.cursor_pos);
+
+                            match &mut open_file.selected {
+                                Some(selected) => selected.push(open_file.cursor_pos),
+                                None => open_file.selected = Some(vec![open_file.cursor_pos]),
+                            }
                         }
+                        KeyCode::Right => {
+                            cursor_right(&open_file.text, &mut open_file.cursor_pos);
+
+                            match &mut open_file.selected {
+                                Some(selected) => selected.push(open_file.cursor_pos),
+                                None => open_file.selected = Some(vec![open_file.cursor_pos]),
+                            }
+                        }
+                        KeyCode::Up => cursor_up(&open_file.text, &mut open_file.cursor_pos),
+                        KeyCode::Down => cursor_down(&open_file.text, &mut open_file.cursor_pos),
+                        _ => {}
                     }
                 }
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
@@ -394,10 +410,22 @@ fn main() -> color_eyre::Result<()> {
                     }
                     match key.code {
                         // CURSOR MOVEMENT FOR TEXT
-                        KeyCode::Left => cursor_left(&open_file.text, &mut open_file.cursor_pos),
-                        KeyCode::Right => cursor_right(&open_file.text, &mut open_file.cursor_pos),
-                        KeyCode::Up => cursor_up(&open_file.text, &mut open_file.cursor_pos),
-                        KeyCode::Down => cursor_down(&open_file.text, &mut open_file.cursor_pos),
+                        KeyCode::Left => {
+                            cursor_left(&open_file.text, &mut open_file.cursor_pos);
+                            open_file.selected = None
+                        }
+                        KeyCode::Right => {
+                            cursor_right(&open_file.text, &mut open_file.cursor_pos);
+                            open_file.selected = None
+                        }
+                        KeyCode::Up => {
+                            cursor_up(&open_file.text, &mut open_file.cursor_pos);
+                            open_file.selected = None
+                        }
+                        KeyCode::Down => {
+                            cursor_down(&open_file.text, &mut open_file.cursor_pos);
+                            open_file.selected = None
+                        }
                         _ => {}
                     }
                 }
