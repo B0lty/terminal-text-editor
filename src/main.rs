@@ -1,9 +1,9 @@
 //! [Ratatui]: https://github.com/ratatui/ratatui
 
-use crossterm::event::{self, Event, KeyCode, KeyEventKind};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Stylize};
+use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, List, ListState, Paragraph, Wrap};
 
@@ -12,9 +12,19 @@ use std::fs::OpenOptions;
 use std::io::prelude::*;
 use std::io::{BufReader, Lines, Result};
 
+#[derive(PartialEq, Eq, Copy, Clone)]
 pub struct Vec2 {
     x: usize,
     y: usize,
+}
+
+impl Vec2 {
+    fn copy(&self) -> Vec2 {
+        return Vec2 {
+            x: self.x,
+            y: self.y,
+        };
+    }
 }
 
 pub struct TextFile {
@@ -22,6 +32,7 @@ pub struct TextFile {
     cursor_pos: Vec2,
     name: String,
     path: String,
+    selected: Option<Vec<Vec2>>,
 }
 
 pub struct TextLine {
@@ -35,6 +46,7 @@ fn build_text_file(name: String, path: String) -> TextFile {
         cursor_pos: Vec2 { x: 0, y: 0 },
         name: name,
         path: path,
+        selected: None, // Some(vec![Vec2 { x: 0, y: 0 }, Vec2 { x: 1, y: 0 }]),
     };
 }
 
@@ -86,6 +98,16 @@ fn main() -> color_eyre::Result<()> {
                                 swapped_to_editing = false;
                                 typing_state = 1;
                             }
+                            _ => {}
+                        }
+                    }
+                }
+                Event::Key(key)
+                    if key.modifiers == KeyModifiers::SHIFT && key.kind == KeyEventKind::Press =>
+                {
+                    if typing_state == 0 {
+                        match key.code {
+                            KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down => {}
                             _ => {}
                         }
                     }
@@ -405,14 +427,7 @@ fn render(
     let [left, right] = main.layout(&horizontal);
 
     // Body / text file data
-    render_text_data(
-        frame,
-        right,
-        &text_file.text,
-        "Text".to_string(),
-        true,
-        &text_file.cursor_pos,
-    );
+    render_text_file(frame, right, "Text".to_string(), true, text_file);
 
     render_wrapped_paragraph(frame, left, String::from(""), String::from("Files"));
 
@@ -536,6 +551,82 @@ pub fn render_text_data(
             } else {
                 lines.push(Line::from(Span::from(text[line].clone())));
             }
+        }
+    }
+
+    let paragraph = Paragraph::new(lines)
+        .style(Color::White)
+        .scroll((0, 0))
+        .block(Block::bordered().title(title));
+
+    frame.render_widget(paragraph, area);
+}
+
+/// Has the option to display a cursor at a given position.
+pub fn render_text_file(
+    frame: &mut Frame,
+    area: Rect,
+    title: String,
+    show_cursor: bool,
+    TextFile {
+        text,
+        cursor_pos,
+        name: _,
+        path: _,
+        selected,
+    }: &TextFile,
+) {
+    let mut lines: Vec<Line> = vec![Line::from("")];
+
+    for line in 0..text.len() {
+        let current_line: Line;
+
+        match &selected {
+            Some(data) => {
+                let mut remove_index: Option<usize> = None;
+                let mut highlighted: Vec<Vec2> = vec![Vec2 { x: 0, y: 0 }; data.len()];
+                for index in 0..data.len() {
+                    if cursor_pos == &data[index] {
+                        remove_index = Some(index)
+                    }
+                }
+
+                match remove_index {
+                    Some(pos) => {
+                        for index in 0..data.len() {
+                            highlighted[index] = data[index].copy();
+                        }
+                        let _ = highlighted.remove(pos);
+                        current_line = highlight_text(&text[line], line, &highlighted);
+                    }
+                    None => {
+                        if show_cursor {
+                            for index in 0..data.len() {
+                                highlighted[index] = data[index].copy();
+                            }
+                            highlighted.append(&mut vec![cursor_pos.copy()]);
+                            let new_line = text[line].clone() + " ";
+                            current_line = highlight_text(&new_line, line, &highlighted);
+                        } else {
+                            current_line = highlight_text(&text[line], line, data);
+                        }
+                    }
+                }
+            }
+            None => {
+                if show_cursor {
+                    let new_line = text[line].clone() + " ";
+                    current_line = highlight_text(&new_line, line, &vec![cursor_pos.copy()]);
+                } else {
+                    current_line = Line::from(text[line].clone());
+                }
+            }
+        }
+
+        if line == 0 {
+            lines[0] = current_line;
+        } else {
+            lines.push(current_line);
         }
     }
 
@@ -734,6 +825,24 @@ fn seperate_path(file_path: &String) -> [String; 2] {
     return [path, name];
 }
 
+pub fn highlight_text(line: &String, line_index: usize, selection: &Vec<Vec2>) -> Line<'static> {
+    let mut vec_line: Vec<Span> = vec![];
+
+    for byte in line.bytes() {
+        vec_line.push(Span::from((byte as char).to_string()))
+    }
+
+    for pos in selection {
+        if pos.y == line_index {
+            if pos.x < vec_line.len() {
+                vec_line[pos.x] = vec_line[pos.x].clone().patch_style(Style::new().reversed());
+            }
+        }
+    }
+
+    return Line::from_iter(vec_line);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -746,6 +855,19 @@ mod tests {
                 "C:\\Users\\no_u\\Downloads\\".to_string(),
                 "hello.py".to_string()
             ]
+        )
+    }
+    #[test]
+    fn test_highlight() {
+        assert_eq!(
+            highlight_text(&"Hello".to_string(), 0, &vec![Vec2 { x: 1, y: 0 }]),
+            Line::from_iter(vec![
+                Span::from("H"),
+                Span::from("e").reversed(),
+                Span::from("l"),
+                Span::from("l"),
+                Span::from("o")
+            ])
         )
     }
 }
