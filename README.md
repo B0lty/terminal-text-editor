@@ -11,9 +11,17 @@ In command mode you have the following options:
 - "**write**", writes or overwrites the file ate the current location, indicated on the top bar.
 - "**rename:*example_name.txt***", replace the example file name with your's. This will change the name of the open file. You need to write the file for the name of the file to change. This will not delete the previous copy with the old name.
 - "**relocate:*C:\\example\\path\\to\\file\\***", replace the example path with the desired location. This will change the location of the open file. You need to write the file for the location of the file to change. This will not delete the previous copy at the old location.
-- "**gavia immer**", this will delete all the text in the currently open file, and replace it with "what a common loon...". Use at your own risk.
+- "**gavia immer**", this will insert "what a common loon..." at you cursor position.
 To exit command mode press "**esc**".
 To exit the app press "**esc**" or "**q**", the app can only be closed when in normal mode.
+
+## Shortcuts
+Normal mode:
+- **w**: writes file, explanation above.
+
+Command mode:
+- **rpos**: alias for relocate.
+- **open**/**r**: alias for read.
 
 
 [Ratatui]: https://ratatui.rs

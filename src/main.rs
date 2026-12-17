@@ -33,6 +33,7 @@ pub struct TextFile {
     name: String,
     path: String,
     selected: Option<Vec<Vec2>>,
+    cursor_colour: [u8; 3],
 }
 
 pub struct TextLine {
@@ -47,6 +48,7 @@ fn build_text_file(name: String, path: String) -> TextFile {
         name: name,
         path: path,
         selected: None, // Some(vec![Vec2 { x: 0, y: 0 }, Vec2 { x: 1, y: 0 }]),
+        cursor_colour: [0, 0, 0],
     };
 }
 
@@ -79,6 +81,8 @@ fn main() -> color_eyre::Result<()> {
 
     let mut swapped_to_editing = false;
 
+    open_file.cursor_colour = [40, 40, 220];
+
     ratatui::run(|terminal| {
         loop {
             terminal.draw(|frame| {
@@ -100,32 +104,6 @@ fn main() -> color_eyre::Result<()> {
                             }
                             _ => {}
                         }
-                    }
-                }
-                Event::Key(key)
-                    if key.modifiers == KeyModifiers::SHIFT && key.kind == KeyEventKind::Press =>
-                {
-                    match key.code {
-                        // CURSOR MOVEMENT FOR TEXT
-                        KeyCode::Left => {
-                            cursor_left(&open_file.text, &mut open_file.cursor_pos);
-
-                            match &mut open_file.selected {
-                                Some(selected) => selected.push(open_file.cursor_pos),
-                                None => open_file.selected = Some(vec![open_file.cursor_pos]),
-                            }
-                        }
-                        KeyCode::Right => {
-                            cursor_right(&open_file.text, &mut open_file.cursor_pos);
-
-                            match &mut open_file.selected {
-                                Some(selected) => selected.push(open_file.cursor_pos),
-                                None => open_file.selected = Some(vec![open_file.cursor_pos]),
-                            }
-                        }
-                        KeyCode::Up => cursor_up(&open_file.text, &mut open_file.cursor_pos),
-                        KeyCode::Down => cursor_down(&open_file.text, &mut open_file.cursor_pos),
-                        _ => {}
                     }
                 }
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
@@ -161,11 +139,16 @@ fn main() -> color_eyre::Result<()> {
                                 // Basic commands
                                 match command_text.text.as_str() {
                                     "gavia immer" => {
-                                        open_file.text[0] = "what a common loon...".to_string();
-                                        open_file.cursor_pos.y = 0;
-                                        open_file.cursor_pos.x = "what a common loon...".len();
+                                        match insert_at_cursor(
+                                            &mut open_file.text,
+                                            &mut open_file.cursor_pos,
+                                            "what a common loon...".to_string(),
+                                        ) {
+                                            Ok(value) => command_result = value,
+                                            Err(value) => command_result = value.to_string(),
+                                        }
                                     }
-                                    "write" => {
+                                    "write" | "w" => {
                                         match write_file(
                                             &open_file.text,
                                             &open_file.path,
@@ -216,12 +199,12 @@ fn main() -> color_eyre::Result<()> {
                                                 command_result =
                                                     format!("Renamed file to: {}", argument);
                                             }
-                                            "relocate" => {
+                                            "relocate" | "rpos" => {
                                                 open_file.path = argument.clone();
                                                 command_result =
                                                     format!("Relocated file to: {}", argument);
                                             }
-                                            "read" => {
+                                            "read" | "open" | "r" => {
                                                 match read_file(&mut open_file.text, &argument) {
                                                     Ok([path, name]) => {
                                                         command_result =
@@ -279,6 +262,17 @@ fn main() -> color_eyre::Result<()> {
                             KeyCode::Char(' ') => {
                                 typing_state = -1;
                                 command_result = "".to_string();
+                            }
+                            KeyCode::Char('w') => {
+                                match write_file(&open_file.text, &open_file.path, &open_file.name)
+                                {
+                                    Ok(_) => {
+                                        command_result = format!("Content written successfully.");
+                                    }
+                                    Err(e) => {
+                                        command_result = format!("Error writing to file: {}", e);
+                                    }
+                                }
                             }
                             _ => {}
                         }
@@ -412,11 +406,27 @@ fn main() -> color_eyre::Result<()> {
                         // CURSOR MOVEMENT FOR TEXT
                         KeyCode::Left => {
                             cursor_left(&open_file.text, &mut open_file.cursor_pos);
-                            open_file.selected = None
+
+                            if key.modifiers == KeyModifiers::SHIFT {
+                                match &mut open_file.selected {
+                                    Some(selected) => selected.push(open_file.cursor_pos),
+                                    None => open_file.selected = Some(vec![open_file.cursor_pos]),
+                                }
+                            } else {
+                                open_file.selected = None;
+                            }
                         }
                         KeyCode::Right => {
                             cursor_right(&open_file.text, &mut open_file.cursor_pos);
-                            open_file.selected = None
+
+                            if key.modifiers == KeyModifiers::SHIFT {
+                                match &mut open_file.selected {
+                                    Some(selected) => selected.push(open_file.cursor_pos),
+                                    None => open_file.selected = Some(vec![open_file.cursor_pos]),
+                                }
+                            } else {
+                                open_file.selected = None;
+                            }
                         }
                         KeyCode::Up => {
                             cursor_up(&open_file.text, &mut open_file.cursor_pos);
@@ -602,6 +612,7 @@ pub fn render_text_file(
         name: _,
         path: _,
         selected,
+        cursor_colour,
     }: &TextFile,
 ) {
     let mut lines: Vec<Line> = vec![Line::from("")];
@@ -611,40 +622,18 @@ pub fn render_text_file(
 
         match &selected {
             Some(data) => {
-                let mut remove_index: Option<usize> = None;
-                let mut highlighted: Vec<Vec2> = vec![Vec2 { x: 0, y: 0 }; data.len()];
-                for index in 0..data.len() {
-                    if cursor_pos == &data[index] {
-                        remove_index = Some(index)
-                    }
-                }
-
-                match remove_index {
-                    Some(pos) => {
-                        for index in 0..data.len() {
-                            highlighted[index] = data[index].copy();
-                        }
-                        let _ = highlighted.remove(pos);
-                        current_line = highlight_text(&text[line], line, &highlighted);
-                    }
-                    None => {
-                        if show_cursor {
-                            for index in 0..data.len() {
-                                highlighted[index] = data[index].copy();
-                            }
-                            highlighted.append(&mut vec![cursor_pos.copy()]);
-                            let new_line = text[line].clone() + " ";
-                            current_line = highlight_text(&new_line, line, &highlighted);
-                        } else {
-                            current_line = highlight_text(&text[line], line, data);
-                        }
-                    }
-                }
+                current_line = highlight_text(&text[line], line, data, &cursor_pos, *cursor_colour);
             }
             None => {
                 if show_cursor {
                     let new_line = text[line].clone() + " ";
-                    current_line = highlight_text(&new_line, line, &vec![cursor_pos.copy()]);
+                    current_line = highlight_text(
+                        &new_line,
+                        line,
+                        &vec![cursor_pos.copy()],
+                        cursor_pos,
+                        *cursor_colour,
+                    );
                 } else {
                     current_line = Line::from(text[line].clone());
                 }
@@ -853,7 +842,13 @@ fn seperate_path(file_path: &String) -> [String; 2] {
     return [path, name];
 }
 
-pub fn highlight_text(line: &String, line_index: usize, selection: &Vec<Vec2>) -> Line<'static> {
+pub fn highlight_text(
+    line: &String,
+    line_index: usize,
+    selection: &Vec<Vec2>,
+    cursor_pos: &Vec2,
+    cursor_colour: [u8; 3],
+) -> Line<'static> {
     let mut vec_line: Vec<Span> = vec![];
 
     for byte in line.bytes() {
@@ -861,14 +856,49 @@ pub fn highlight_text(line: &String, line_index: usize, selection: &Vec<Vec2>) -
     }
 
     for pos in selection {
-        if pos.y == line_index {
-            if pos.x < vec_line.len() {
-                vec_line[pos.x] = vec_line[pos.x].clone().patch_style(Style::new().reversed());
+        if pos.y == line_index && pos.x < vec_line.len() {
+            vec_line[pos.x] = vec_line[pos.x].clone().patch_style(Style::new().reversed());
+
+            if cursor_pos.y == pos.y && cursor_pos.x == pos.x {
+                vec_line[pos.x] = vec_line[pos.x]
+                    .clone()
+                    .patch_style(Style::new().fg(Color::Rgb(
+                        cursor_colour[0],
+                        cursor_colour[1],
+                        cursor_colour[2],
+                    )));
             }
         }
     }
 
     return Line::from_iter(vec_line);
+}
+
+fn insert_text(text: &mut Vec<String>, pos: &Vec2, ins_text: &String) -> Result<String> {
+    if pos.y <= text.len() {
+        text[pos.y].insert_str(pos.x, &ins_text.as_str());
+
+        return Ok("passed".to_string());
+    } else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            "The given position is not in range",
+        ));
+    }
+}
+
+pub fn insert_at_cursor(
+    text: &mut Vec<String>,
+    cursor_pos: &mut Vec2,
+    ins_text: String,
+) -> Result<String> {
+    match insert_text(text, cursor_pos, &ins_text) {
+        Ok(value) => {
+            cursor_pos.x += ins_text.len();
+            return Ok(value);
+        }
+        Err(value) => return Err(value),
+    }
 }
 
 #[cfg(test)]
@@ -888,14 +918,37 @@ mod tests {
     #[test]
     fn test_highlight() {
         assert_eq!(
-            highlight_text(&"Hello".to_string(), 0, &vec![Vec2 { x: 1, y: 0 }]),
+            highlight_text(
+                &"Hello".to_string(),
+                0,
+                &vec![Vec2 { x: 1, y: 0 }, Vec2 { x: 2, y: 0 }],
+                &Vec2 { x: 2, y: 0 },
+                [40, 40, 220]
+            ),
             Line::from_iter(vec![
                 Span::from("H"),
                 Span::from("e").reversed(),
-                Span::from("l"),
+                Span::from("l").reversed().fg(Color::Rgb(40, 40, 220)),
                 Span::from("l"),
                 Span::from("o")
             ])
+        )
+    }
+
+    #[test]
+    fn test_insert_text() {
+        let mut text: Vec<String> = vec!["Hello".to_string(), "wld".to_string(), "!".to_string()];
+        let passed: bool;
+
+        match insert_text(&mut text, &Vec2 { x: 1, y: 1 }, &"or".to_string()) {
+            Ok(_) => passed = true,
+            _ => passed = false,
+        }
+
+        assert_eq!(passed, true);
+        assert_eq!(
+            text,
+            vec!["Hello".to_string(), "world".to_string(), "!".to_string()]
         )
     }
 }
