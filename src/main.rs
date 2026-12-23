@@ -12,7 +12,9 @@ use std::fs::OpenOptions;
 use std::io::prelude::*;
 use std::io::{BufReader, Lines, Result};
 
-#[derive(PartialEq, Eq, Copy, Clone)]
+use arboard::Clipboard;
+
+#[derive(PartialEq, Eq, Copy, Clone, Debug)]
 pub struct Vec2 {
     x: usize,
     y: usize,
@@ -69,6 +71,8 @@ impl TextLine {
 fn main() -> color_eyre::Result<()> {
     color_eyre::install()?;
 
+    let mut clipboard = Clipboard::new().unwrap();
+
     let mut typing_state = 0;
 
     let mut open_file: TextFile = build_text_file(
@@ -76,12 +80,12 @@ fn main() -> color_eyre::Result<()> {
         "C:\\Users\\blank\\Downloads\\".to_string(),
     );
 
+    open_file.cursor_colour = [40, 40, 220];
+
     let mut command_text: TextLine = build_text_line();
     let mut command_result: String = "".to_string();
 
     let mut swapped_to_editing = false;
-
-    open_file.cursor_colour = [40, 40, 220];
 
     ratatui::run(|terminal| {
         loop {
@@ -281,21 +285,23 @@ fn main() -> color_eyre::Result<()> {
                         match key.code {
                             KeyCode::Esc => typing_state = 0,
                             KeyCode::Char(c) => {
-                                if !swapped_to_editing {
-                                    if open_file.text[open_file.cursor_pos.y].len() != 0 {
-                                        open_file.cursor_pos.x += 1;
+                                if !(c == 'c' && key.modifiers == KeyModifiers::CONTROL) {
+                                    if !swapped_to_editing {
+                                        if open_file.text[open_file.cursor_pos.y].len() != 0 {
+                                            open_file.cursor_pos.x += 1;
 
-                                        if open_file.cursor_pos.x
-                                            == open_file.text[open_file.cursor_pos.y].len() + 1
-                                        {
-                                            open_file.text[open_file.cursor_pos.y].push(c);
+                                            if open_file.cursor_pos.x
+                                                == open_file.text[open_file.cursor_pos.y].len() + 1
+                                            {
+                                                open_file.text[open_file.cursor_pos.y].push(c);
+                                            } else {
+                                                open_file.text[open_file.cursor_pos.y]
+                                                    .insert(open_file.cursor_pos.x - 1, c);
+                                            }
                                         } else {
-                                            open_file.text[open_file.cursor_pos.y]
-                                                .insert(open_file.cursor_pos.x - 1, c);
+                                            open_file.text[open_file.cursor_pos.y].push(c);
+                                            open_file.cursor_pos.x += 1;
                                         }
-                                    } else {
-                                        open_file.text[open_file.cursor_pos.y].push(c);
-                                        open_file.cursor_pos.x += 1;
                                     }
                                 }
                             }
@@ -402,41 +408,104 @@ fn main() -> color_eyre::Result<()> {
                             _ => {}
                         }
                     }
-                    match key.code {
-                        // CURSOR MOVEMENT FOR TEXT
-                        KeyCode::Left => {
-                            cursor_left(&open_file.text, &mut open_file.cursor_pos);
+                    if typing_state != -1 {
+                        // NOT COMMAND MODE
+                        match key.code {
+                            // CURSOR MOVEMENT FOR TEXT
+                            KeyCode::Left => {
+                                cursor_left(&open_file.text, &mut open_file.cursor_pos);
 
-                            if key.modifiers == KeyModifiers::SHIFT {
-                                match &mut open_file.selected {
-                                    Some(selected) => selected.push(open_file.cursor_pos),
-                                    None => open_file.selected = Some(vec![open_file.cursor_pos]),
+                                if key.modifiers == KeyModifiers::SHIFT {
+                                    match &mut open_file.selected {
+                                        Some(selected) => {
+                                            selected.push(open_file.cursor_pos);
+                                        }
+                                        None => {
+                                            open_file.selected = Some(vec![open_file.cursor_pos])
+                                        }
+                                    }
+                                } else {
+                                    open_file.selected = None;
                                 }
-                            } else {
-                                open_file.selected = None;
                             }
-                        }
-                        KeyCode::Right => {
-                            cursor_right(&open_file.text, &mut open_file.cursor_pos);
+                            KeyCode::Right => {
+                                cursor_right(&open_file.text, &mut open_file.cursor_pos);
 
-                            if key.modifiers == KeyModifiers::SHIFT {
-                                match &mut open_file.selected {
-                                    Some(selected) => selected.push(open_file.cursor_pos),
-                                    None => open_file.selected = Some(vec![open_file.cursor_pos]),
+                                if key.modifiers == KeyModifiers::SHIFT {
+                                    match &mut open_file.selected {
+                                        Some(selected) => {
+                                            selected.push(open_file.cursor_pos);
+                                        }
+                                        None => {
+                                            open_file.selected = Some(vec![open_file.cursor_pos])
+                                        }
+                                    }
+                                } else {
+                                    open_file.selected = None;
                                 }
-                            } else {
-                                open_file.selected = None;
                             }
+                            KeyCode::Up => {
+                                cursor_up(&open_file.text, &mut open_file.cursor_pos);
+                                open_file.selected = None
+                            }
+                            KeyCode::Down => {
+                                cursor_down(&open_file.text, &mut open_file.cursor_pos);
+                                open_file.selected = None
+                            }
+
+                            KeyCode::Char('c') => {
+                                if key.modifiers == KeyModifiers::CONTROL {
+                                    match &mut open_file.selected {
+                                        Some(selected) => {
+                                            let mut selected_text: String = "".to_string();
+                                            remvdupe(selected);
+
+                                            for pos in selected {
+                                                selected_text.insert(
+                                                    0,
+                                                    open_file.text[pos.y].as_bytes()[pos.x] as char,
+                                                )
+                                            }
+
+                                            match clipboard.set_text(selected_text) {
+                                                Err(e) => {
+                                                    command_result =
+                                                        format!("Error copying text: {}", e);
+                                                }
+                                                _ => {}
+                                            }
+                                        }
+                                        None => {}
+                                    }
+                                }
+                            }
+                            KeyCode::Char('v') => {
+                                if key.modifiers == KeyModifiers::CONTROL {
+                                    match clipboard.get_text() {
+                                        Ok(text) => {
+                                            match insert_at_cursor(
+                                                &mut open_file.text,
+                                                &mut open_file.cursor_pos,
+                                                text,
+                                            ) {
+                                                Err(e) => {
+                                                    command_result =
+                                                        format!("Error inserting text: {}", e)
+                                                }
+                                                Ok(_) => {
+                                                    open_file.selected = None;
+                                                }
+                                            }
+                                        }
+                                        Err(e) => {
+                                            command_result =
+                                                format!("Error fetching clipboard text: {}", e)
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
                         }
-                        KeyCode::Up => {
-                            cursor_up(&open_file.text, &mut open_file.cursor_pos);
-                            open_file.selected = None
-                        }
-                        KeyCode::Down => {
-                            cursor_down(&open_file.text, &mut open_file.cursor_pos);
-                            open_file.selected = None
-                        }
-                        _ => {}
                     }
                 }
                 _ => {}
@@ -901,6 +970,24 @@ pub fn insert_at_cursor(
     }
 }
 
+pub fn remvdupe(data: &mut Vec<Vec2>) {
+    let mut tmp: Vec<Vec2> = vec![];
+
+    for value in data.clone() {
+        let mut matches = false;
+        for value1 in tmp.clone() {
+            if value == value1 {
+                matches = true;
+            }
+        }
+        if !matches {
+            tmp.push(value);
+        }
+    }
+
+    *data = tmp;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -923,12 +1010,12 @@ mod tests {
                 0,
                 &vec![Vec2 { x: 1, y: 0 }, Vec2 { x: 2, y: 0 }],
                 &Vec2 { x: 2, y: 0 },
-                [40, 40, 220]
+                [10, 10, 10]
             ),
             Line::from_iter(vec![
                 Span::from("H"),
                 Span::from("e").reversed(),
-                Span::from("l").reversed().fg(Color::Rgb(40, 40, 220)),
+                Span::from("l").reversed().fg(Color::Rgb(10, 10, 10)),
                 Span::from("l"),
                 Span::from("o")
             ])
@@ -950,5 +1037,17 @@ mod tests {
             text,
             vec!["Hello".to_string(), "world".to_string(), "!".to_string()]
         )
+    }
+
+    #[test]
+    fn test_remvdupe() {
+        let mut data = vec![
+            Vec2 { x: 0, y: 0 },
+            Vec2 { x: 0, y: 1 },
+            Vec2 { x: 0, y: 0 },
+        ];
+        remvdupe(&mut data);
+
+        assert_eq!(data, vec![Vec2 { x: 0, y: 0 }, Vec2 { x: 0, y: 1 }])
     }
 }
