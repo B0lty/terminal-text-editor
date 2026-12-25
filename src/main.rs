@@ -49,7 +49,7 @@ fn build_text_file(name: String, path: String) -> TextFile {
         cursor_pos: Vec2 { x: 0, y: 0 },
         name: name,
         path: path,
-        selected: None, // Some(vec![Vec2 { x: 0, y: 0 }, Vec2 { x: 1, y: 0 }]),
+        selected: None,
         cursor_colour: [0, 0, 0],
     };
 }
@@ -112,7 +112,7 @@ fn main() -> color_eyre::Result<()> {
                 }
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
                     if typing_state == -1 {
-                        // COMMAND MODE
+                        // Command mode
                         match key.code {
                             KeyCode::Char(c) => {
                                 if !swapped_to_editing {
@@ -244,7 +244,7 @@ fn main() -> color_eyre::Result<()> {
                             _ => {}
                         }
                     } else if typing_state == 0 {
-                        // NORMAL MODE
+                        // Normal mode
                         match key.code {
                             KeyCode::Char('q') | KeyCode::Esc => break Ok(()),
                             KeyCode::Char('i') => {
@@ -281,11 +281,12 @@ fn main() -> color_eyre::Result<()> {
                             _ => {}
                         }
                     } else if typing_state >= 1 {
-                        // EDITING MODE
+                        // Insert / editing mode
                         match key.code {
                             KeyCode::Esc => typing_state = 0,
                             KeyCode::Char(c) => {
-                                if !(c == 'c' && key.modifiers == KeyModifiers::CONTROL) {
+                                // Prevents characters from being typed while control is pressed
+                                if key.modifiers != KeyModifiers::CONTROL {
                                     if !swapped_to_editing {
                                         if open_file.text[open_file.cursor_pos.y].len() != 0 {
                                             open_file.cursor_pos.x += 1;
@@ -378,7 +379,7 @@ fn main() -> color_eyre::Result<()> {
                                 }
                             }
                             KeyCode::Enter => {
-                                if open_file.cursor_pos.y < 99999999 {
+                                if open_file.cursor_pos.y < u16::MAX as usize {
                                     if open_file.cursor_pos.x
                                         < open_file.text[open_file.cursor_pos.y].len()
                                     {
@@ -409,9 +410,9 @@ fn main() -> color_eyre::Result<()> {
                         }
                     }
                     if typing_state != -1 {
-                        // NOT COMMAND MODE
+                        // NOT Command mode
                         match key.code {
-                            // CURSOR MOVEMENT FOR TEXT
+                            // Cursor movement for the open file
                             KeyCode::Left => {
                                 cursor_left(&open_file.text, &mut open_file.cursor_pos);
 
@@ -685,6 +686,7 @@ pub fn render_text_file(
     }: &TextFile,
 ) {
     let mut lines: Vec<Line> = vec![Line::from("")];
+    let mut number_lines: Vec<Line> = vec![Line::from("")];
 
     for line in 0..text.len() {
         let current_line: Line;
@@ -710,15 +712,35 @@ pub fn render_text_file(
         }
 
         if line == 0 {
-            lines[0] = current_line;
+            lines[0] = current_line.style(Color::White);
         } else {
-            lines.push(current_line);
+            lines.push(current_line.style(Color::White));
+        }
+
+        let mut line_number_text: String;
+        let tmp_str = " ".repeat(6 - line.to_string().len());
+
+        line_number_text = format!("{}", line);
+        line_number_text.push_str(&tmp_str);
+
+        if line != cursor_pos.y {
+            lines[line].spans.insert(
+                (cursor_pos.x as i32 - area.width as i32 + 10).clamp(0, u16::MAX as i32) as usize,
+                Span::from(line_number_text).style(Style::new().fg(Color::LightBlue)),
+            );
+        } else {
+            lines[line].spans.insert(
+                (cursor_pos.x as i32 - area.width as i32 + 10).clamp(0, u16::MAX as i32) as usize,
+                Span::from(line_number_text).style(Style::new().fg(Color::Blue).bold()),
+            );
         }
     }
 
+    let scroll_y = (cursor_pos.y as i32 - area.height as i32 + 4).clamp(0, u16::MAX as i32) as u16;
+    let scroll_x = (cursor_pos.x as i32 - area.width as i32 + 10).clamp(0, u16::MAX as i32) as u16;
+
     let paragraph = Paragraph::new(lines)
-        .style(Color::White)
-        .scroll((0, 0))
+        .scroll((scroll_y, scroll_x))
         .block(Block::bordered().title(title));
 
     frame.render_widget(paragraph, area);
@@ -778,8 +800,9 @@ pub fn render_wrapped_paragraph(frame: &mut Frame, area: Rect, text: String, tit
     frame.render_widget(paragraph, area);
 }
 
+/// Logic for moving the cursor down
 pub fn cursor_down(text: &Vec<String>, cursor_pos: &mut Vec2) {
-    if cursor_pos.y < text.len() - 1 && cursor_pos.y < 100000000 {
+    if cursor_pos.y < text.len() - 1 && cursor_pos.y < u16::MAX as usize {
         if cursor_pos.x < text[cursor_pos.y + 1].len() {
             cursor_pos.y += 1;
         } else if text[cursor_pos.y + 1].len() == 0 {
@@ -794,6 +817,7 @@ pub fn cursor_down(text: &Vec<String>, cursor_pos: &mut Vec2) {
     }
 }
 
+/// Logic for moving the cursor up
 pub fn cursor_up(text: &Vec<String>, cursor_pos: &mut Vec2) {
     if cursor_pos.y > 0 {
         if cursor_pos.x < text[cursor_pos.y - 1].len() {
@@ -810,6 +834,7 @@ pub fn cursor_up(text: &Vec<String>, cursor_pos: &mut Vec2) {
     }
 }
 
+/// Logic for moving the cursor left
 pub fn cursor_left(text: &Vec<String>, cursor_pos: &mut Vec2) {
     if cursor_pos.x > 0 {
         cursor_pos.x -= 1;
@@ -819,10 +844,11 @@ pub fn cursor_left(text: &Vec<String>, cursor_pos: &mut Vec2) {
     }
 }
 
+/// Logic for moving the cursor right
 pub fn cursor_right(text: &Vec<String>, cursor_pos: &mut Vec2) {
     if text[cursor_pos.y].len() != 0
         && cursor_pos.x < (text[cursor_pos.y].len())
-        && cursor_pos.x < 100000000
+        && cursor_pos.x < u16::MAX as usize
     {
         cursor_pos.x += 1;
     } else if cursor_pos.x == text[cursor_pos.y].len() && cursor_pos.y < text.len() - 1 {
