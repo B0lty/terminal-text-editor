@@ -336,7 +336,24 @@ fn main() -> color_eyre::Result<()> {
                                 }
                             }
                             KeyCode::Backspace => {
-                                if open_file.cursor_pos.x
+                                if open_file.selected.is_some() {
+                                    match &mut open_file.selected {
+                                        Some(data) => {
+                                            match remove_selection(
+                                                &mut open_file.text,
+                                                &mut open_file.cursor_pos,
+                                                &data,
+                                            ) {
+                                                Ok(_) => {}
+                                                Err(e) => {
+                                                    command_result =
+                                                        format!("Error deleting text: {}", e)
+                                                }
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                } else if open_file.cursor_pos.x
                                     <= open_file.text[open_file.cursor_pos.y].len()
                                     && open_file.cursor_pos.x != 0
                                 {
@@ -1014,6 +1031,63 @@ pub fn remvdupe(data: &mut Vec<Vec2>) {
     *data = tmp;
 }
 
+pub fn remove_text(text: &mut Vec<String>, selection: &Vec<Vec2>) -> Result<String> {
+    let mut line_changes: Option<Vec<[i32; 2]>> = None;
+    let mut out_of_range = true;
+
+    for pos in selection {
+        match &mut line_changes {
+            None => {
+                _ = text[pos.y].remove(pos.x);
+                line_changes = Some(vec![[pos.y as i32, -1]]);
+
+                out_of_range = false;
+            }
+            Some(data) => {
+                let mut found = false;
+                for change_pos in &mut *data {
+                    if change_pos[0] == pos.y as i32 {
+                        let new_pos = pos.x as i32 + change_pos[1];
+
+                        _ = text[pos.y].remove(new_pos as usize);
+
+                        change_pos[1] -= 1;
+
+                        found = true;
+                    }
+                }
+
+                if !found {
+                    _ = text[pos.y].remove(pos.x);
+                    data.push([pos.y as i32, -1]);
+                }
+            }
+        }
+    }
+
+    if out_of_range {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            "The selection is out of range.",
+        ));
+    }
+    return Ok("passed".to_string());
+}
+
+pub fn remove_selection(
+    text: &mut Vec<String>,
+    cursor_pos: &mut Vec2,
+    selection: &Vec<Vec2>,
+) -> Result<String> {
+    match remove_text(text, selection) {
+        Ok(value) => {
+            cursor_pos.x -= selection.len();
+            return Ok(value);
+        }
+        Err(value) => return Err(value),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1075,5 +1149,30 @@ mod tests {
         remvdupe(&mut data);
 
         assert_eq!(data, vec![Vec2 { x: 0, y: 0 }, Vec2 { x: 0, y: 1 }])
+    }
+
+    #[test]
+    fn test_remove_text() {
+        let mut text: Vec<String> =
+            vec!["Hxello".to_string(), "wxxorld".to_string(), "!".to_string()];
+        let passed: bool;
+
+        match remove_text(
+            &mut text,
+            &vec![
+                Vec2 { x: 1, y: 0 },
+                Vec2 { x: 1, y: 1 },
+                Vec2 { x: 2, y: 1 },
+            ],
+        ) {
+            Ok(_) => passed = true,
+            _ => passed = false,
+        }
+
+        assert_eq!(passed, true);
+        assert_eq!(
+            text,
+            vec!["Hello".to_string(), "world".to_string(), "!".to_string()]
+        )
     }
 }
