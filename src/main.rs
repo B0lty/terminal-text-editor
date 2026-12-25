@@ -2,10 +2,10 @@
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, List, ListState, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, List, ListState, Paragraph, Wrap};
 
 use std::fs::File;
 use std::fs::OpenOptions;
@@ -547,12 +547,25 @@ fn render(
         Constraint::Length(1),
     ])
     .spacing(0);
-    let horizontal = Layout::horizontal([Constraint::Length(20), Constraint::Fill(1)]).spacing(1);
+    let horizontal = Layout::horizontal([
+        Constraint::Length(20),
+        Constraint::Length(1),
+        Constraint::Length(7),
+        Constraint::Fill(1),
+    ])
+    .spacing(0);
     let [top, main, bottom, last_cmd] = frame.area().layout(&vertical);
-    let [left, right] = main.layout(&horizontal);
+    let [left, _spacer, line_numbers, text] = main.layout(&horizontal);
 
     // Body / text file data
-    render_text_file(frame, right, "Text".to_string(), true, text_file);
+    render_text_file(
+        frame,
+        line_numbers,
+        text,
+        "Text".to_string(),
+        true,
+        text_file,
+    );
 
     render_wrapped_paragraph(frame, left, String::from(""), String::from("Files"));
 
@@ -690,6 +703,7 @@ pub fn render_text_data(
 /// Has the option to display a cursor at a given position.
 pub fn render_text_file(
     frame: &mut Frame,
+    line_area: Rect,
     area: Rect,
     title: String,
     show_cursor: bool,
@@ -734,33 +748,45 @@ pub fn render_text_file(
             lines.push(current_line.style(Color::White));
         }
 
-        let mut line_number_text: String;
-        let tmp_str = " ".repeat(6 - line.to_string().len());
+        let line_number_text: String = format!("{} ", line);
 
-        line_number_text = format!("{}", line);
-        line_number_text.push_str(&tmp_str);
-
-        if line != cursor_pos.y {
-            lines[line].spans.insert(
-                (cursor_pos.x as i32 - area.width as i32 + 10).clamp(0, u16::MAX as i32) as usize,
-                Span::from(line_number_text).style(Style::new().fg(Color::LightBlue)),
-            );
+        if line == 0 {
+            if cursor_pos.y == line {
+                number_lines[0] = Line::from(line_number_text).style(Color::Blue);
+            } else {
+                number_lines[0] = Line::from(line_number_text).style(Color::LightBlue);
+            }
         } else {
-            lines[line].spans.insert(
-                (cursor_pos.x as i32 - area.width as i32 + 10).clamp(0, u16::MAX as i32) as usize,
-                Span::from(line_number_text).style(Style::new().fg(Color::Blue).bold()),
-            );
+            if cursor_pos.y == line {
+                number_lines.push(Line::from(line_number_text).style(Color::Blue));
+            } else {
+                number_lines.push(Line::from(line_number_text).style(Color::LightBlue));
+            }
         }
     }
 
     let scroll_y = (cursor_pos.y as i32 - area.height as i32 + 4).clamp(0, u16::MAX as i32) as u16;
     let scroll_x = (cursor_pos.x as i32 - area.width as i32 + 10).clamp(0, u16::MAX as i32) as u16;
 
-    let paragraph = Paragraph::new(lines)
-        .scroll((scroll_y, scroll_x))
-        .block(Block::bordered().title(title));
+    let paragraph = Paragraph::new(lines).scroll((scroll_y, scroll_x)).block(
+        Block::new()
+            .borders(Borders::TOP | Borders::BOTTOM | Borders::RIGHT)
+            .title(title)
+            .white(),
+    );
 
     frame.render_widget(paragraph, area);
+
+    let line_numbers = Paragraph::new(number_lines)
+        .alignment(Alignment::Right)
+        .scroll((scroll_y, 0))
+        .block(
+            Block::new()
+                .borders(Borders::TOP | Borders::BOTTOM | Borders::LEFT)
+                .white(),
+        );
+
+    frame.render_widget(line_numbers, line_area);
 }
 
 /// Has the option to display a cursor at a given position.
