@@ -101,7 +101,7 @@ fn main() -> color_eyre::Result<()> {
         "C:\\Users\\blank\\Downloads\\".to_string(),
     );
 
-    open_file.cursor_colour = [40, 40, 220];
+    open_file.cursor_colour = [66, 139, 255];
 
     let mut command_text: TextLine = build_text_line();
     let mut command_result: String = "".to_string();
