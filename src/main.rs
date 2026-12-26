@@ -38,9 +38,15 @@ pub struct TextFile {
     cursor_colour: [u8; 3],
 }
 
+#[derive(Clone)]
 pub struct TextLine {
     text: String,
     cursor_pos: Vec2,
+}
+
+pub struct IndxTextLines {
+    lines: Vec<TextLine>,
+    index: usize,
 }
 
 fn build_text_file(name: String, path: String) -> TextFile {
@@ -58,6 +64,21 @@ fn build_text_line() -> TextLine {
     return TextLine {
         text: String::from(""),
         cursor_pos: Vec2 { x: 0, y: 0 },
+    };
+}
+
+fn build_full_text_line(content: String) -> TextLine {
+    let length = content.len();
+    return TextLine {
+        text: content,
+        cursor_pos: Vec2 { x: length, y: 0 },
+    };
+}
+
+fn build_indx_text_lines() -> IndxTextLines {
+    return IndxTextLines {
+        lines: vec![build_text_line()],
+        index: 0,
     };
 }
 
@@ -84,6 +105,7 @@ fn main() -> color_eyre::Result<()> {
 
     let mut command_text: TextLine = build_text_line();
     let mut command_result: String = "".to_string();
+    let mut prev_commands: IndxTextLines = build_indx_text_lines();
 
     let mut swapped_to_editing = false;
 
@@ -136,9 +158,29 @@ fn main() -> color_eyre::Result<()> {
                             KeyCode::Esc => {
                                 typing_state = 0;
                                 command_text.reset();
+                                prev_commands.index = 0;
+                            }
+                            KeyCode::Up => {
+                                if prev_commands.index + 1 < prev_commands.lines.len() {
+                                    prev_commands.index += 1;
+                                }
+                                command_text = prev_commands.lines[prev_commands.index].clone();
+                            }
+                            KeyCode::Down => {
+                                if prev_commands.index as i32 - 1 >= 0 {
+                                    prev_commands.index -= 1;
+                                }
+                                command_text = prev_commands.lines[prev_commands.index].clone();
                             }
                             KeyCode::Enter => {
                                 let mut is_basic = true;
+
+                                prev_commands.index = 0;
+
+                                // Saving command to list of previous commands
+                                prev_commands
+                                    .lines
+                                    .insert(1, build_full_text_line(command_text.text.clone()));
 
                                 // Basic commands
                                 match command_text.text.as_str() {
