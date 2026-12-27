@@ -14,7 +14,7 @@ use std::io::{BufReader, Lines, Result};
 
 use arboard::Clipboard;
 
-#[derive(PartialEq, Eq, Copy, Clone, Debug)]
+#[derive(PartialEq, Eq, Copy, Clone, Debug, PartialOrd, Ord)]
 pub struct Vec2 {
     x: usize,
     y: usize,
@@ -526,6 +526,9 @@ fn main() -> color_eyre::Result<()> {
                                         Some(selected) => {
                                             let mut selected_text: String = "".to_string();
                                             clean_slection(&open_file.text, selected);
+
+                                            selected.sort();
+                                            reverse(selected);
 
                                             for pos in selected {
                                                 selected_text.insert(
@@ -1208,6 +1211,16 @@ pub fn remove_selection(
     }
 }
 
+pub fn reverse(vec: &mut Vec<Vec2>) {
+    let vec_len = vec.len();
+    for index in 0..((vec_len / 2) as f32).floor() as usize {
+        let tmp_value = vec[index];
+
+        vec[index] = vec[vec_len - index - 1];
+        vec[vec_len - index - 1] = tmp_value;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1338,5 +1351,27 @@ mod tests {
             text,
             vec!["Hello".to_string(), "world".to_string(), "!".to_string()]
         )
+    }
+
+    #[test]
+    fn test_reverse() {
+        let mut vec_even = vec![Vec2 { x: 1, y: 0 }, Vec2 { x: 0, y: 1 }];
+        reverse(&mut vec_even);
+        assert_eq!(vec_even, vec![Vec2 { x: 0, y: 1 }, Vec2 { x: 1, y: 0 }]);
+
+        let mut vec_odd = vec![
+            Vec2 { x: 1, y: 0 },
+            Vec2 { x: 0, y: 1 },
+            Vec2 { x: 1, y: 1 },
+        ];
+        reverse(&mut vec_odd);
+        assert_eq!(
+            vec_odd,
+            vec![
+                Vec2 { x: 1, y: 1 },
+                Vec2 { x: 0, y: 1 },
+                Vec2 { x: 1, y: 0 }
+            ]
+        );
     }
 }
