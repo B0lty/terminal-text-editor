@@ -382,7 +382,7 @@ fn main() -> color_eyre::Result<()> {
                                     let mut passed = false;
                                     match &mut open_file.selected {
                                         Some(data) => {
-                                            remvdupe(data);
+                                            clean_slection(&open_file.text, data);
 
                                             match remove_selection(
                                                 &mut open_file.text,
@@ -525,7 +525,7 @@ fn main() -> color_eyre::Result<()> {
                                     match &mut open_file.selected {
                                         Some(selected) => {
                                             let mut selected_text: String = "".to_string();
-                                            remvdupe(selected);
+                                            clean_slection(&open_file.text, selected);
 
                                             for pos in selected {
                                                 selected_text.insert(
@@ -1037,8 +1037,9 @@ pub fn highlight_text(
     cursor_colour: [u8; 3],
 ) -> Line<'static> {
     let mut vec_line: Vec<Span> = vec![];
+    let tmp_line = line.to_owned() + "";
 
-    for byte in line.bytes() {
+    for byte in tmp_line.bytes() {
         vec_line.push(Span::from((byte as char).to_string()))
     }
 
@@ -1104,6 +1105,19 @@ pub fn remvdupe(data: &mut Vec<Vec2>) {
     }
 
     *data = tmp;
+}
+
+pub fn clean_slection(text: &Vec<String>, selection: &mut Vec<Vec2>) {
+    remvdupe(selection);
+    let mut tmp_selection: Vec<Vec2> = vec![];
+
+    for pos in &mut *selection {
+        if pos.y <= text.len() && pos.x < text[pos.y].len() {
+            tmp_selection.push(*pos);
+        }
+    }
+
+    *selection = tmp_selection;
 }
 
 pub fn remove_text(text: &mut Vec<String>, selection: &Vec<Vec2>) -> Result<String> {
@@ -1223,7 +1237,7 @@ mod tests {
                 Span::from("e").reversed(),
                 Span::from("l").reversed().fg(Color::Rgb(10, 10, 10)),
                 Span::from("l"),
-                Span::from("o")
+                Span::from("o"),
             ])
         )
     }
