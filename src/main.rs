@@ -527,7 +527,7 @@ fn main() -> color_eyre::Result<()> {
                                             let mut selected_text: String = "".to_string();
                                             clean_slection(&open_file.text, selected);
 
-                                            selected.sort();
+                                            selected.sort_by_key(|p| (p.y, p.x));
                                             reverse(selected);
 
                                             for pos in selected {
@@ -1150,11 +1150,11 @@ pub fn remove_text(text: &mut Vec<String>, selection: &Vec<Vec2>) -> Result<Stri
         *text = vec![];
 
         let mut smallest = Vec2 {
-            x: 0,
+            x: u32::MAX as usize,
             y: u32::MAX as usize,
         };
         for pos in selection {
-            if pos.y < smallest.y {
+            if pos.y < smallest.y || (pos.y == smallest.y && pos.x < smallest.x) {
                 smallest = pos.clone();
             }
         }
