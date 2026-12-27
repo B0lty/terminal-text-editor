@@ -1148,11 +1148,25 @@ pub fn remove_text(text: &mut Vec<String>, selection: &Vec<Vec2>) -> Result<Stri
 
     if *text != new_text {
         *text = vec![];
+
+        let mut smallest = Vec2 {
+            x: 0,
+            y: u32::MAX as usize,
+        };
+        for pos in selection {
+            if pos.y < smallest.y {
+                smallest = pos.clone();
+            }
+        }
+
         for iline in 0..new_text.len() {
             let mut add_line = true;
             for index in &removable_lines {
                 if &iline == index {
                     add_line = false;
+                }
+                if iline == smallest.y {
+                    add_line = true;
                 }
             }
             if add_line {
@@ -1160,20 +1174,16 @@ pub fn remove_text(text: &mut Vec<String>, selection: &Vec<Vec2>) -> Result<Stri
             }
         }
         if text.len() != new_text.len() {
-            let mut smallest = Vec2 {
-                x: 0,
-                y: u32::MAX as usize,
-            };
-            for pos in selection {
-                if pos.y < smallest.y {
-                    smallest = pos.clone();
-                }
+            if smallest.y as i32 + 1 <= text.len() as i32 {
+                let next_ln: String = text[smallest.y + 1].clone();
+                text[smallest.y].push_str(next_ln.as_str());
+
+                text.remove(smallest.y + 1);
             }
+        }
 
-            let next_ln: String = text[smallest.y + 1].clone();
-            text[smallest.y].push_str(next_ln.as_str());
-
-            text.remove(smallest.y + 1);
+        if text.len() < 1 {
+            text.push("".to_string());
         }
 
         return Ok("passed".to_string());
@@ -1193,17 +1203,19 @@ pub fn remove_selection(
     match remove_text(text, selection) {
         Ok(value) => {
             let mut smallest = Vec2 {
-                x: 0,
+                x: u32::MAX as usize,
                 y: u32::MAX as usize,
             };
             for pos in selection {
-                if pos.y < smallest.y {
+                if pos.y < smallest.y || (pos.y == smallest.y && pos.x < smallest.x) {
                     smallest = pos.clone();
                 }
             }
 
             *cursor_pos = smallest;
-            cursor_pos.x -= 1;
+            if cursor_pos.x as i32 - 1 > 0 {
+                cursor_pos.x -= 1;
+            }
 
             return Ok(value);
         }
@@ -1351,6 +1363,22 @@ mod tests {
             text,
             vec!["Hello".to_string(), "world".to_string(), "!".to_string()]
         )
+    }
+
+    #[test]
+    fn test_clean_selection() {
+        let text = vec!["Hello".to_string(), "world".to_string(), "!".to_string()];
+        let mut selection = vec![
+            Vec2 { x: 3, y: 1 },
+            Vec2 { x: 4, y: 1 },
+            Vec2 { x: 4, y: 1 },
+            Vec2 { x: 5, y: 1 },
+            Vec2 { x: 6, y: 1 },
+        ];
+
+        clean_slection(&text, &mut selection);
+
+        assert_eq!(selection, vec![Vec2 { x: 3, y: 1 }, Vec2 { x: 4, y: 1 }]);
     }
 
     #[test]
