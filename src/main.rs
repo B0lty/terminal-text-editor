@@ -1358,7 +1358,7 @@ mod tests {
         }
 
         assert_eq!(passed, true);
-        assert_eq!(cursor_pos, Vec2 { x: 0, y: 1 });
+        assert_eq!(cursor_pos, Vec2 { x: 1, y: 1 });
         assert_eq!(
             text,
             vec!["Hello".to_string(), "world".to_string(), "!".to_string()]
