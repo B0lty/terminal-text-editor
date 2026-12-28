@@ -512,12 +512,140 @@ fn main() -> color_eyre::Result<()> {
                                 }
                             }
                             KeyCode::Up => {
+                                let past_pos = open_file.cursor_pos;
+
                                 cursor_up(&open_file.text, &mut open_file.cursor_pos);
-                                open_file.selected = None
+
+                                if key.modifiers == KeyModifiers::SHIFT {
+                                    for iline in open_file.cursor_pos.y..past_pos.y + 1 {
+                                        if iline == open_file.cursor_pos.y {
+                                            for ibyte in 0..open_file.text[iline].len() {
+                                                if ibyte >= open_file.cursor_pos.x {
+                                                    match &mut open_file.selected {
+                                                        Some(selected) => {
+                                                            selected
+                                                                .push(Vec2 { x: ibyte, y: iline });
+                                                        }
+                                                        None => {
+                                                            open_file.selected = Some(vec![Vec2 {
+                                                                x: ibyte,
+                                                                y: iline,
+                                                            }])
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else if iline == past_pos.y {
+                                            for ibyte in 0..open_file.text[iline].len() {
+                                                if ibyte <= past_pos.x {
+                                                    match &mut open_file.selected {
+                                                        Some(selected) => {
+                                                            selected
+                                                                .push(Vec2 { x: ibyte, y: iline });
+                                                        }
+                                                        None => {
+                                                            open_file.selected = Some(vec![Vec2 {
+                                                                x: ibyte,
+                                                                y: iline,
+                                                            }])
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            for ibyte in 0..open_file.text[iline].len() {
+                                                match &mut open_file.selected {
+                                                    Some(selected) => {
+                                                        selected.push(Vec2 { x: ibyte, y: iline });
+                                                    }
+                                                    None => {
+                                                        open_file.selected =
+                                                            Some(vec![Vec2 { x: ibyte, y: iline }])
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    match &mut open_file.selected {
+                                        Some(selected) => {
+                                            selected.push(open_file.cursor_pos);
+                                        }
+                                        None => {
+                                            open_file.selected = Some(vec![open_file.cursor_pos])
+                                        }
+                                    }
+                                } else {
+                                    open_file.selected = None;
+                                }
                             }
                             KeyCode::Down => {
+                                let past_pos = open_file.cursor_pos;
+
                                 cursor_down(&open_file.text, &mut open_file.cursor_pos);
-                                open_file.selected = None
+
+                                if key.modifiers == KeyModifiers::SHIFT {
+                                    for iline in past_pos.y..open_file.cursor_pos.y + 1 {
+                                        if iline == open_file.cursor_pos.y {
+                                            for ibyte in 0..open_file.text[iline].len() {
+                                                if ibyte <= open_file.cursor_pos.x {
+                                                    match &mut open_file.selected {
+                                                        Some(selected) => {
+                                                            selected
+                                                                .push(Vec2 { x: ibyte, y: iline });
+                                                        }
+                                                        None => {
+                                                            open_file.selected = Some(vec![Vec2 {
+                                                                x: ibyte,
+                                                                y: iline,
+                                                            }])
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else if iline == past_pos.y {
+                                            for ibyte in 0..open_file.text[iline].len() {
+                                                if ibyte >= past_pos.x {
+                                                    match &mut open_file.selected {
+                                                        Some(selected) => {
+                                                            selected
+                                                                .push(Vec2 { x: ibyte, y: iline });
+                                                        }
+                                                        None => {
+                                                            open_file.selected = Some(vec![Vec2 {
+                                                                x: ibyte,
+                                                                y: iline,
+                                                            }])
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            for ibyte in 0..open_file.text[iline].len() {
+                                                match &mut open_file.selected {
+                                                    Some(selected) => {
+                                                        selected.push(Vec2 { x: ibyte, y: iline });
+                                                    }
+                                                    None => {
+                                                        open_file.selected =
+                                                            Some(vec![Vec2 { x: ibyte, y: iline }])
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    match &mut open_file.selected {
+                                        Some(selected) => {
+                                            selected.push(open_file.cursor_pos);
+                                        }
+                                        None => {
+                                            open_file.selected = Some(vec![open_file.cursor_pos])
+                                        }
+                                    }
+                                } else {
+                                    open_file.selected = None;
+                                }
                             }
 
                             KeyCode::Char('c') => {
