@@ -11,7 +11,6 @@ use std::fs::File;
 use std::fs::OpenOptions;
 use std::io::prelude::*;
 use std::io::{BufReader, Lines, Result};
-use std::path;
 
 use arboard::Clipboard;
 
