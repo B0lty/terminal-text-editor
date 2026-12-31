@@ -1088,21 +1088,44 @@ pub fn write_file(text: &Vec<String>, path: &String, name: &String) -> Result<()
         let mut line: usize = 1;
 
         let mut file = File::create(&file_path)?;
-        result = file.write_all(text[0].as_str().as_bytes());
+        _ = file.lock();
+
+        let mut bytes: Vec<u8> = text[0].as_bytes().iter().cloned().collect();
+        bytes.push(10_u8);
+
+        result = file.write_all(&bytes);
+
+        _ = file.unlock();
 
         let mut file = OpenOptions::new()
             .create(true)
             .write(true)
             .append(true)
             .open(&file_path)?;
+        _ = file.lock();
 
         while result.is_ok() && line < text.len() {
-            result = file.write_all(text[line].as_bytes());
+            let mut bytes: Vec<u8> = text[line].as_bytes().iter().cloned().collect();
+            bytes.push(10_u8);
+
+            if line == text.len() - 1 {
+                _ = bytes.pop();
+            }
+
+            let tmp_result = file.write(&bytes).err();
+
+            match tmp_result {
+                Some(e) => result = Err(e),
+                None => result = Ok(()),
+            };
+
             line += 1;
         }
 
+        _ = file.unlock();
+
         return result;
-    } else {
+    } else if text.len() == 1 {
         let file_path = path.clone() + name.clone().as_str();
         let result: Result<()>;
 
@@ -1110,6 +1133,11 @@ pub fn write_file(text: &Vec<String>, path: &String, name: &String) -> Result<()
         result = file.write_all(text[0].as_str().as_bytes());
 
         return result;
+    } else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            "The given file is empty.",
+        ));
     }
 }
 
@@ -1129,7 +1157,12 @@ pub fn read_file(output_text: &mut Vec<String>, file_path: &String) -> Result<[S
             result = Ok(output);
             for line in lines {
                 if let Ok(ip) = line {
-                    output_text[index] = ip;
+                    if output_text.len() > index {
+                        output_text[index] = ip;
+                    } else {
+                        output_text.push(ip);
+                    }
+
                     index += 1;
                 }
             }
