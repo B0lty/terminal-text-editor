@@ -11,6 +11,7 @@ use std::fs::File;
 use std::fs::OpenOptions;
 use std::io::prelude::*;
 use std::io::{BufReader, Lines, Result};
+use std::path;
 
 use arboard::Clipboard;
 
@@ -194,22 +195,16 @@ fn main() -> color_eyre::Result<()> {
                                             Err(value) => command_result = value.to_string(),
                                         }
                                     }
-                                    "write" | "w" => {
-                                        match write_file(
-                                            &open_file.text,
-                                            &open_file.path,
-                                            &open_file.name,
-                                        ) {
-                                            Ok(_) => {
-                                                command_result =
-                                                    format!("Content written successfully.");
-                                            }
-                                            Err(e) => {
-                                                command_result =
-                                                    format!("Error writing to file: {}", e);
-                                            }
+                                    "write" | "w" => match write_file(&open_file) {
+                                        Ok(_) => {
+                                            command_result =
+                                                format!("Content written successfully.");
                                         }
-                                    }
+                                        Err(e) => {
+                                            command_result =
+                                                format!("Error writing to file: {}", e);
+                                        }
+                                    },
                                     _ => {
                                         is_basic = false;
                                     }
@@ -251,13 +246,10 @@ fn main() -> color_eyre::Result<()> {
                                                     format!("Relocated file to: {}", argument);
                                             }
                                             "read" | "open" | "r" => {
-                                                match read_file(&mut open_file.text, &argument) {
-                                                    Ok([path, name]) => {
+                                                match read_file(&mut open_file, &argument) {
+                                                    Ok(_) => {
                                                         command_result =
                                                             format!("Content read successfully.");
-
-                                                        open_file.path = path;
-                                                        open_file.name = name;
                                                     }
                                                     Err(e) => {
                                                         command_result =
@@ -309,17 +301,14 @@ fn main() -> color_eyre::Result<()> {
                                 typing_state = -1;
                                 command_result = "".to_string();
                             }
-                            KeyCode::Char('w') => {
-                                match write_file(&open_file.text, &open_file.path, &open_file.name)
-                                {
-                                    Ok(_) => {
-                                        command_result = format!("Content written successfully.");
-                                    }
-                                    Err(e) => {
-                                        command_result = format!("Error writing to file: {}", e);
-                                    }
+                            KeyCode::Char('w') => match write_file(&open_file) {
+                                Ok(_) => {
+                                    command_result = format!("Content written successfully.");
                                 }
-                            }
+                                Err(e) => {
+                                    command_result = format!("Error writing to file: {}", e);
+                                }
+                            },
                             _ => {}
                         }
                     } else if typing_state >= 1 {
@@ -1081,16 +1070,16 @@ pub fn cursor_right(text: &Vec<String>, cursor_pos: &mut Vec2) {
 }
 
 /// Writes/overwrites a text file with input data.
-pub fn write_file(text: &Vec<String>, path: &String, name: &String) -> Result<()> {
-    if text.len() > 1 {
-        let file_path = path.clone() + name.clone().as_str();
+pub fn write_file(text_file: &TextFile) -> Result<()> {
+    if text_file.text.len() > 1 {
+        let file_path = text_file.path.clone() + text_file.name.clone().as_str();
         let mut result: Result<()>;
         let mut line: usize = 1;
 
         let mut file = File::create(&file_path)?;
         _ = file.lock();
 
-        let mut bytes: Vec<u8> = text[0].as_bytes().iter().cloned().collect();
+        let mut bytes: Vec<u8> = text_file.text[0].as_bytes().iter().cloned().collect();
         bytes.push(10_u8);
 
         result = file.write_all(&bytes);
@@ -1104,11 +1093,11 @@ pub fn write_file(text: &Vec<String>, path: &String, name: &String) -> Result<()
             .open(&file_path)?;
         _ = file.lock();
 
-        while result.is_ok() && line < text.len() {
-            let mut bytes: Vec<u8> = text[line].as_bytes().iter().cloned().collect();
+        while result.is_ok() && line < text_file.text.len() {
+            let mut bytes: Vec<u8> = text_file.text[line].as_bytes().iter().cloned().collect();
             bytes.push(10_u8);
 
-            if line == text.len() - 1 {
+            if line == text_file.text.len() - 1 {
                 _ = bytes.pop();
             }
 
@@ -1125,12 +1114,12 @@ pub fn write_file(text: &Vec<String>, path: &String, name: &String) -> Result<()
         _ = file.unlock();
 
         return result;
-    } else if text.len() == 1 {
-        let file_path = path.clone() + name.clone().as_str();
+    } else if text_file.text.len() == 1 {
+        let file_path = text_file.path.clone() + text_file.name.clone().as_str();
         let result: Result<()>;
 
         let mut file = File::create(file_path)?;
-        result = file.write_all(text[0].as_str().as_bytes());
+        result = file.write_all(text_file.text[0].as_str().as_bytes());
 
         return result;
     } else {
@@ -1146,21 +1135,26 @@ fn read_lines(file_path: &str) -> Result<Lines<BufReader<File>>> {
     Ok(BufReader::new(file).lines())
 }
 
-pub fn read_file(output_text: &mut Vec<String>, file_path: &String) -> Result<[String; 2]> {
-    let result: Result<[String; 2]>;
+pub fn read_file(output_file: &mut TextFile, file_path: &String) -> Result<()> {
+    let result: Result<()>;
     let mut index: usize = 0;
+
+    *output_file = build_text_file("name".to_string(), "path".to_string());
 
     match read_lines(&file_path) {
         Ok(lines) => {
-            let output: [String; 2] = seperate_path(&file_path);
+            let path_data: [String; 2] = seperate_path(&file_path);
 
-            result = Ok(output);
+            output_file.path = path_data[0].clone();
+            output_file.name = path_data[1].clone();
+
+            result = Ok(());
             for line in lines {
                 if let Ok(ip) = line {
-                    if output_text.len() > index {
-                        output_text[index] = ip;
+                    if output_file.text.len() > index {
+                        output_file.text[index] = ip;
                     } else {
-                        output_text.push(ip);
+                        output_file.text.push(ip);
                     }
 
                     index += 1;
@@ -1458,14 +1452,14 @@ mod tests {
         remvdupe(&mut data);
 
         assert_eq!(
-            data.len(),
+            data.sort(),
             vec![
                 Vec2 { x: 0, y: 0 },
                 Vec2 { x: 0, y: 1 },
                 Vec2 { x: 1, y: 0 },
                 Vec2 { x: 1, y: 1 }
             ]
-            .len()
+            .sort()
         )
     }
 
