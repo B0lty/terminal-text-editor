@@ -218,15 +218,21 @@ fn main() -> color_eyre::Result<()> {
                                     let mut is_arg = false;
 
                                     for index in 0..command_text.text.len() {
-                                        if command_text.text.as_bytes()[index] as char == ':' {
+                                        if command_text.text.chars().collect::<Vec<char>>()[index]
+                                            == ':'
+                                        {
                                             is_arg = true;
                                         }
                                         if is_arg {
-                                            argument
-                                                .push(command_text.text.as_bytes()[index] as char);
+                                            argument.push(
+                                                command_text.text.chars().collect::<Vec<char>>()
+                                                    [index],
+                                            );
                                         } else {
-                                            command
-                                                .push(command_text.text.as_bytes()[index] as char);
+                                            command.push(
+                                                command_text.text.chars().collect::<Vec<char>>()
+                                                    [index],
+                                            );
                                         }
                                     }
 
@@ -409,7 +415,31 @@ fn main() -> color_eyre::Result<()> {
                                 }
                             }
                             KeyCode::Delete => {
-                                if open_file.cursor_pos.x
+                                if open_file.selected.is_some() {
+                                    let mut passed = false;
+                                    match &mut open_file.selected {
+                                        Some(data) => {
+                                            clean_slection(&open_file.text, data);
+
+                                            match remove_selection(
+                                                &mut open_file.text,
+                                                &mut open_file.cursor_pos,
+                                                &data,
+                                            ) {
+                                                Ok(_) => passed = true,
+                                                Err(e) => {
+                                                    command_result =
+                                                        format!("Error deleting text: {}", e)
+                                                }
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+
+                                    if passed {
+                                        open_file.selected = None;
+                                    }
+                                } else if open_file.cursor_pos.x
                                     < open_file.text[open_file.cursor_pos.y].len()
                                 {
                                     open_file.text[open_file.cursor_pos.y]
@@ -501,16 +531,16 @@ fn main() -> color_eyre::Result<()> {
                                 if key.modifiers == KeyModifiers::SHIFT {
                                     for iline in open_file.cursor_pos.y..past_pos.y + 1 {
                                         if iline == open_file.cursor_pos.y {
-                                            for ibyte in 0..open_file.text[iline].len() {
-                                                if ibyte >= open_file.cursor_pos.x {
+                                            for ichar in 0..open_file.text[iline].len() {
+                                                if ichar >= open_file.cursor_pos.x {
                                                     match &mut open_file.selected {
                                                         Some(selected) => {
                                                             selected
-                                                                .push(Vec2 { x: ibyte, y: iline });
+                                                                .push(Vec2 { x: ichar, y: iline });
                                                         }
                                                         None => {
                                                             open_file.selected = Some(vec![Vec2 {
-                                                                x: ibyte,
+                                                                x: ichar,
                                                                 y: iline,
                                                             }])
                                                         }
@@ -518,16 +548,16 @@ fn main() -> color_eyre::Result<()> {
                                                 }
                                             }
                                         } else if iline == past_pos.y {
-                                            for ibyte in 0..open_file.text[iline].len() {
-                                                if ibyte <= past_pos.x {
+                                            for ichar in 0..open_file.text[iline].len() {
+                                                if ichar <= past_pos.x {
                                                     match &mut open_file.selected {
                                                         Some(selected) => {
                                                             selected
-                                                                .push(Vec2 { x: ibyte, y: iline });
+                                                                .push(Vec2 { x: ichar, y: iline });
                                                         }
                                                         None => {
                                                             open_file.selected = Some(vec![Vec2 {
-                                                                x: ibyte,
+                                                                x: ichar,
                                                                 y: iline,
                                                             }])
                                                         }
@@ -535,14 +565,14 @@ fn main() -> color_eyre::Result<()> {
                                                 }
                                             }
                                         } else {
-                                            for ibyte in 0..open_file.text[iline].len() {
+                                            for ichar in 0..open_file.text[iline].len() {
                                                 match &mut open_file.selected {
                                                     Some(selected) => {
-                                                        selected.push(Vec2 { x: ibyte, y: iline });
+                                                        selected.push(Vec2 { x: ichar, y: iline });
                                                     }
                                                     None => {
                                                         open_file.selected =
-                                                            Some(vec![Vec2 { x: ibyte, y: iline }])
+                                                            Some(vec![Vec2 { x: ichar, y: iline }])
                                                     }
                                                 }
                                             }
@@ -569,16 +599,16 @@ fn main() -> color_eyre::Result<()> {
                                 if key.modifiers == KeyModifiers::SHIFT {
                                     for iline in past_pos.y..open_file.cursor_pos.y + 1 {
                                         if iline == open_file.cursor_pos.y {
-                                            for ibyte in 0..open_file.text[iline].len() {
-                                                if ibyte <= open_file.cursor_pos.x {
+                                            for ichar in 0..open_file.text[iline].len() {
+                                                if ichar <= open_file.cursor_pos.x {
                                                     match &mut open_file.selected {
                                                         Some(selected) => {
                                                             selected
-                                                                .push(Vec2 { x: ibyte, y: iline });
+                                                                .push(Vec2 { x: ichar, y: iline });
                                                         }
                                                         None => {
                                                             open_file.selected = Some(vec![Vec2 {
-                                                                x: ibyte,
+                                                                x: ichar,
                                                                 y: iline,
                                                             }])
                                                         }
@@ -586,16 +616,16 @@ fn main() -> color_eyre::Result<()> {
                                                 }
                                             }
                                         } else if iline == past_pos.y {
-                                            for ibyte in 0..open_file.text[iline].len() {
-                                                if ibyte >= past_pos.x {
+                                            for ichar in 0..open_file.text[iline].len() {
+                                                if ichar >= past_pos.x {
                                                     match &mut open_file.selected {
                                                         Some(selected) => {
                                                             selected
-                                                                .push(Vec2 { x: ibyte, y: iline });
+                                                                .push(Vec2 { x: ichar, y: iline });
                                                         }
                                                         None => {
                                                             open_file.selected = Some(vec![Vec2 {
-                                                                x: ibyte,
+                                                                x: ichar,
                                                                 y: iline,
                                                             }])
                                                         }
@@ -603,14 +633,14 @@ fn main() -> color_eyre::Result<()> {
                                                 }
                                             }
                                         } else {
-                                            for ibyte in 0..open_file.text[iline].len() {
+                                            for ichar in 0..open_file.text[iline].len() {
                                                 match &mut open_file.selected {
                                                     Some(selected) => {
-                                                        selected.push(Vec2 { x: ibyte, y: iline });
+                                                        selected.push(Vec2 { x: ichar, y: iline });
                                                     }
                                                     None => {
                                                         open_file.selected =
-                                                            Some(vec![Vec2 { x: ibyte, y: iline }])
+                                                            Some(vec![Vec2 { x: ichar, y: iline }])
                                                     }
                                                 }
                                             }
@@ -643,7 +673,9 @@ fn main() -> color_eyre::Result<()> {
                                             for pos in selected {
                                                 selected_text.insert(
                                                     0,
-                                                    open_file.text[pos.y].as_bytes()[pos.x] as char,
+                                                    open_file.text[pos.y]
+                                                        .chars()
+                                                        .collect::<Vec<char>>()[pos.x],
                                                 )
                                             }
 
@@ -885,24 +917,31 @@ pub fn render_text_file(
     for line in 0..text.len() {
         let current_line: Line;
 
-        match &selected {
-            Some(data) => {
-                current_line = highlight_text(&text[line], line, data, &cursor_pos, *cursor_colour);
-            }
-            None => {
-                if show_cursor {
-                    let new_line = text[line].clone() + " ";
-                    current_line = highlight_text(
-                        &new_line,
-                        line,
-                        &vec![cursor_pos.copy()],
-                        cursor_pos,
-                        *cursor_colour,
-                    );
-                } else {
-                    current_line = Line::from(text[line].clone());
+        if line >= (cursor_pos.y as i32 - area.height as i32) as usize
+            || line <= (cursor_pos.y as i32 + area.height as i32) as usize
+        {
+            match &selected {
+                Some(data) => {
+                    current_line =
+                        highlight_text(&text[line], line, data, &cursor_pos, *cursor_colour);
+                }
+                None => {
+                    if show_cursor {
+                        let new_line = text[line].clone() + " ";
+                        current_line = highlight_text(
+                            &new_line,
+                            line,
+                            &vec![cursor_pos.copy()],
+                            cursor_pos,
+                            *cursor_colour,
+                        );
+                    } else {
+                        current_line = Line::from(text[line].clone());
+                    }
                 }
             }
+        } else {
+            current_line = Line::from("");
         }
 
         if line == 0 {
@@ -911,7 +950,15 @@ pub fn render_text_file(
             lines.push(current_line.style(Color::White));
         }
 
-        let line_number_text: String = format!("{} ", line);
+        let line_number_text: String;
+
+        if line >= (cursor_pos.y as i32 - area.height as i32) as usize
+            || line <= (cursor_pos.y as i32 + area.height as i32) as usize
+        {
+            line_number_text = format!("{} ", line);
+        } else {
+            line_number_text = "".to_string();
+        }
 
         if line == 0 {
             if cursor_pos.y == line {
@@ -946,21 +993,20 @@ pub fn render_text_file(
         screen_scroll.x = (cursor_pos.x as i32 - 1).clamp(0, u16::MAX as i32) as usize;
     }
 
-    let scroll_y = screen_scroll.y as u16;
-    let scroll_x = screen_scroll.x as u16;
-
-    let paragraph = Paragraph::new(lines).scroll((scroll_y, scroll_x)).block(
-        Block::new()
-            .borders(Borders::TOP | Borders::BOTTOM | Borders::RIGHT)
-            .title(title)
-            .white(),
-    );
+    let paragraph = Paragraph::new(lines)
+        .scroll((screen_scroll.y as u16, screen_scroll.x as u16))
+        .block(
+            Block::new()
+                .borders(Borders::TOP | Borders::BOTTOM | Borders::RIGHT)
+                .title(title)
+                .white(),
+        );
 
     frame.render_widget(paragraph, area);
 
     let line_numbers = Paragraph::new(number_lines)
         .alignment(Alignment::Right)
-        .scroll((scroll_y as u16, 0))
+        .scroll((screen_scroll.y as u16, 0))
         .block(
             Block::new()
                 .borders(Borders::TOP | Borders::BOTTOM | Borders::LEFT)
@@ -1246,13 +1292,13 @@ fn seperate_path(file_path: &String) -> [String; 2] {
 
     for i in 0..file_path.len() {
         let index = file_path.len() - 1 - i;
-        if file_path.as_bytes()[index] as char == '\\' {
+        if file_path.chars().collect::<Vec<char>>()[index] == '\\' {
             is_path = true;
         }
         if is_path {
-            path.insert(0, file_path.as_bytes()[index] as char);
+            path.insert(0, file_path.chars().collect::<Vec<char>>()[index]);
         } else {
-            name.insert(0, file_path.as_bytes()[index] as char);
+            name.insert(0, file_path.chars().collect::<Vec<char>>()[index]);
         }
     }
 
@@ -1269,8 +1315,8 @@ pub fn highlight_text(
     let mut vec_line: Vec<Span> = vec![];
     let tmp_line = line.to_owned() + "";
 
-    for byte in tmp_line.bytes() {
-        vec_line.push(Span::from((byte as char).to_string()))
+    for char in tmp_line.chars() {
+        vec_line.push(Span::from(char.to_string()))
     }
 
     for pos in selection {
@@ -1356,16 +1402,16 @@ pub fn remove_text(text: &mut Vec<String>, selection: &Vec<Vec2>) -> Result<Stri
 
     for iline in 0..text.len() {
         let mut changed = false;
-        for ibyte in 0..text[iline].len() {
+        for ichar in 0..text[iline].len() {
             let mut must_remove = false;
             for pos in selection {
-                if (Vec2 { x: ibyte, y: iline }) == *pos {
+                if (Vec2 { x: ichar, y: iline }) == *pos {
                     must_remove = true;
                     changed = true;
                 }
             }
             if !must_remove {
-                new_text[iline].push(text[iline].as_bytes()[ibyte] as char);
+                new_text[iline].push(text[iline].chars().collect::<Vec<char>>()[ichar]);
             }
         }
         if changed && new_text[iline] == "".to_string() {
