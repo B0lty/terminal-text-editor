@@ -36,6 +36,7 @@ pub struct TextFile {
     path: String,
     selected: Option<Vec<Vec2>>,
     cursor_colour: [u8; 3],
+    screen_scroll: Vec2,
 }
 
 #[derive(Clone)]
@@ -57,6 +58,7 @@ fn build_text_file(name: String, path: String) -> TextFile {
         path: path,
         selected: None,
         cursor_colour: [0, 0, 0],
+        screen_scroll: Vec2 { x: 0, y: 0 },
     };
 }
 
@@ -114,7 +116,7 @@ fn main() -> color_eyre::Result<()> {
             terminal.draw(|frame| {
                 render(
                     frame,
-                    &open_file,
+                    &mut open_file,
                     &typing_state,
                     &command_text,
                     &command_result,
@@ -284,18 +286,10 @@ fn main() -> color_eyre::Result<()> {
                                 typing_state = 1;
                                 swapped_to_editing = true;
                             }
-                            KeyCode::Char('h') => {
-                                cursor_left(&open_file.text, &mut open_file.cursor_pos)
-                            }
-                            KeyCode::Char('l') => {
-                                cursor_right(&open_file.text, &mut open_file.cursor_pos)
-                            }
-                            KeyCode::Char('k') => {
-                                cursor_up(&open_file.text, &mut open_file.cursor_pos)
-                            }
-                            KeyCode::Char('j') => {
-                                cursor_down(&open_file.text, &mut open_file.cursor_pos)
-                            }
+                            KeyCode::Char('h') => cursor_left(&mut open_file),
+                            KeyCode::Char('l') => cursor_right(&mut open_file),
+                            KeyCode::Char('k') => cursor_up(&mut open_file),
+                            KeyCode::Char('j') => cursor_down(&mut open_file),
                             KeyCode::Char(' ') => {
                                 typing_state = -1;
                                 command_result = "".to_string();
@@ -468,7 +462,7 @@ fn main() -> color_eyre::Result<()> {
                         match key.code {
                             // Cursor movement for the open file
                             KeyCode::Left => {
-                                cursor_left(&open_file.text, &mut open_file.cursor_pos);
+                                cursor_left(&mut open_file);
 
                                 if key.modifiers == KeyModifiers::SHIFT {
                                     match &mut open_file.selected {
@@ -484,7 +478,7 @@ fn main() -> color_eyre::Result<()> {
                                 }
                             }
                             KeyCode::Right => {
-                                cursor_right(&open_file.text, &mut open_file.cursor_pos);
+                                cursor_right(&mut open_file);
 
                                 if key.modifiers == KeyModifiers::SHIFT {
                                     match &mut open_file.selected {
@@ -502,7 +496,7 @@ fn main() -> color_eyre::Result<()> {
                             KeyCode::Up => {
                                 let past_pos = open_file.cursor_pos;
 
-                                cursor_up(&open_file.text, &mut open_file.cursor_pos);
+                                cursor_up(&mut open_file);
 
                                 if key.modifiers == KeyModifiers::SHIFT {
                                     for iline in open_file.cursor_pos.y..past_pos.y + 1 {
@@ -570,7 +564,7 @@ fn main() -> color_eyre::Result<()> {
                             KeyCode::Down => {
                                 let past_pos = open_file.cursor_pos;
 
-                                cursor_down(&open_file.text, &mut open_file.cursor_pos);
+                                cursor_down(&mut open_file);
 
                                 if key.modifiers == KeyModifiers::SHIFT {
                                     for iline in past_pos.y..open_file.cursor_pos.y + 1 {
@@ -703,7 +697,7 @@ fn main() -> color_eyre::Result<()> {
 /// Render the UI.
 fn render(
     frame: &mut Frame,
-    text_file: &TextFile,
+    text_file: &mut TextFile,
     typing_state: &i32,
     command_text: &TextLine,
     command_result: &String,
@@ -882,7 +876,8 @@ pub fn render_text_file(
         path: _,
         selected,
         cursor_colour,
-    }: &TextFile,
+        screen_scroll,
+    }: &mut TextFile,
 ) {
     let mut lines: Vec<Line> = vec![Line::from("")];
     let mut number_lines: Vec<Line> = vec![Line::from("")];
@@ -933,8 +928,26 @@ pub fn render_text_file(
         }
     }
 
-    let scroll_y = (cursor_pos.y as i32 - area.height as i32 + 4).clamp(0, u16::MAX as i32) as u16;
-    let scroll_x = (cursor_pos.x as i32 - area.width as i32 + 10).clamp(0, u16::MAX as i32) as u16;
+    if screen_scroll.y
+        <= (cursor_pos.y as i32 - area.height as i32 + 5).clamp(0, u16::MAX as i32) as usize
+    {
+        screen_scroll.y =
+            (cursor_pos.y as i32 - area.height as i32 + 5).clamp(0, u16::MAX as i32) as usize;
+    } else if screen_scroll.y >= (cursor_pos.y as i32).clamp(0, u16::MAX as i32) as usize {
+        screen_scroll.y = (cursor_pos.y as i32 - 1).clamp(0, u16::MAX as i32) as usize;
+    }
+
+    if screen_scroll.x
+        <= (cursor_pos.x as i32 - area.width as i32 + 5).clamp(0, u16::MAX as i32) as usize
+    {
+        screen_scroll.x =
+            (cursor_pos.x as i32 - area.width as i32 + 5).clamp(0, u16::MAX as i32) as usize;
+    } else if screen_scroll.x >= (cursor_pos.x as i32).clamp(0, u16::MAX as i32) as usize {
+        screen_scroll.x = (cursor_pos.x as i32 - 1).clamp(0, u16::MAX as i32) as usize;
+    }
+
+    let scroll_y = screen_scroll.y as u16;
+    let scroll_x = screen_scroll.x as u16;
 
     let paragraph = Paragraph::new(lines).scroll((scroll_y, scroll_x)).block(
         Block::new()
@@ -947,7 +960,7 @@ pub fn render_text_file(
 
     let line_numbers = Paragraph::new(number_lines)
         .alignment(Alignment::Right)
-        .scroll((scroll_y, 0))
+        .scroll((scroll_y as u16, 0))
         .block(
             Block::new()
                 .borders(Borders::TOP | Borders::BOTTOM | Borders::LEFT)
@@ -1012,7 +1025,7 @@ pub fn render_wrapped_paragraph(frame: &mut Frame, area: Rect, text: String, tit
 }
 
 /// Logic for moving the cursor down
-pub fn cursor_down(text: &Vec<String>, cursor_pos: &mut Vec2) {
+fn move_cursor_down(text: &Vec<String>, cursor_pos: &mut Vec2) {
     if cursor_pos.y < text.len() - 1 && cursor_pos.y < u16::MAX as usize {
         if cursor_pos.x < text[cursor_pos.y + 1].len() {
             cursor_pos.y += 1;
@@ -1029,7 +1042,7 @@ pub fn cursor_down(text: &Vec<String>, cursor_pos: &mut Vec2) {
 }
 
 /// Logic for moving the cursor up
-pub fn cursor_up(text: &Vec<String>, cursor_pos: &mut Vec2) {
+fn move_cursor_up(text: &Vec<String>, cursor_pos: &mut Vec2) {
     if cursor_pos.y > 0 {
         if cursor_pos.x < text[cursor_pos.y - 1].len() {
             cursor_pos.y -= 1;
@@ -1046,7 +1059,7 @@ pub fn cursor_up(text: &Vec<String>, cursor_pos: &mut Vec2) {
 }
 
 /// Logic for moving the cursor left
-pub fn cursor_left(text: &Vec<String>, cursor_pos: &mut Vec2) {
+fn move_cursor_left(text: &Vec<String>, cursor_pos: &mut Vec2) {
     if cursor_pos.x > 0 {
         cursor_pos.x -= 1;
     } else if cursor_pos.x == 0 && cursor_pos.y > 0 {
@@ -1056,7 +1069,7 @@ pub fn cursor_left(text: &Vec<String>, cursor_pos: &mut Vec2) {
 }
 
 /// Logic for moving the cursor right
-pub fn cursor_right(text: &Vec<String>, cursor_pos: &mut Vec2) {
+fn move_cursor_right(text: &Vec<String>, cursor_pos: &mut Vec2) {
     if text[cursor_pos.y].len() != 0
         && cursor_pos.x < (text[cursor_pos.y].len())
         && cursor_pos.x < u16::MAX as usize
@@ -1066,6 +1079,66 @@ pub fn cursor_right(text: &Vec<String>, cursor_pos: &mut Vec2) {
         cursor_pos.y += 1;
         cursor_pos.x = 0;
     }
+}
+
+/// Moves the cursor in a textfile down
+pub fn cursor_down(
+    TextFile {
+        text,
+        cursor_pos,
+        name: _,
+        path: _,
+        selected: _,
+        cursor_colour: _,
+        screen_scroll: _,
+    }: &mut TextFile,
+) {
+    move_cursor_down(text, cursor_pos);
+}
+
+/// Moves the cursor in a textfile up
+pub fn cursor_up(
+    TextFile {
+        text,
+        cursor_pos,
+        name: _,
+        path: _,
+        selected: _,
+        cursor_colour: _,
+        screen_scroll: _,
+    }: &mut TextFile,
+) {
+    move_cursor_up(text, cursor_pos)
+}
+
+/// Moves the cursor in a textfile left
+pub fn cursor_left(
+    TextFile {
+        text,
+        cursor_pos,
+        name: _,
+        path: _,
+        selected: _,
+        cursor_colour: _,
+        screen_scroll: _,
+    }: &mut TextFile,
+) {
+    move_cursor_left(text, cursor_pos);
+}
+
+/// Moves the cursor in a textfile right
+pub fn cursor_right(
+    TextFile {
+        text,
+        cursor_pos,
+        name: _,
+        path: _,
+        selected: _,
+        cursor_colour: _,
+        screen_scroll: _,
+    }: &mut TextFile,
+) {
+    move_cursor_right(text, cursor_pos);
 }
 
 /// Writes/overwrites a text file with input data.
