@@ -20,15 +20,6 @@ pub struct Vec2 {
     y: usize,
 }
 
-impl Vec2 {
-    fn copy(&self) -> Vec2 {
-        return Vec2 {
-            x: self.x,
-            y: self.y,
-        };
-    }
-}
-
 pub struct TextFile {
     text: Vec<String>,
     cursor_pos: Vec2,
@@ -137,14 +128,9 @@ fn main() -> color_eyre::Result<()> {
             })?;
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Release => {
-                    if typing_state >= 1 {
-                        match key.code {
-                            KeyCode::Char('i') => {
-                                swapped_to_editing = false;
-                                typing_state = 1;
-                            }
-                            _ => {}
-                        }
+                    if typing_state >= 1 && key.code == KeyCode::Char('i') {
+                        swapped_to_editing = false;
+                        typing_state = 1;
                     }
                 }
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
@@ -153,7 +139,7 @@ fn main() -> color_eyre::Result<()> {
                         match key.code {
                             KeyCode::Char(c) => {
                                 if !swapped_to_editing {
-                                    if command_text.text.len() != 0 {
+                                    if !command_text.text.is_empty() {
                                         command_text.cursor_pos.x += 1;
 
                                         if command_text.cursor_pos.x == command_text.text.len() + 1
@@ -212,7 +198,7 @@ fn main() -> color_eyre::Result<()> {
                                     "write" | "w" => match write_file(&open_file) {
                                         Ok(_) => {
                                             command_result =
-                                                format!("Content written successfully.");
+                                                "Content written successfully.".to_string();
                                         }
                                         Err(e) => {
                                             command_result =
@@ -249,8 +235,8 @@ fn main() -> color_eyre::Result<()> {
                                         }
                                     }
 
-                                    if argument == "" {
-                                        command_result = format!("No argument provided.");
+                                    if argument.is_empty() {
+                                        command_result = "No argument provided.".to_string();
                                     } else {
                                         argument.remove(0);
 
@@ -269,7 +255,8 @@ fn main() -> color_eyre::Result<()> {
                                                 match read_file(&mut open_file, &argument) {
                                                     Ok(_) => {
                                                         command_result =
-                                                            format!("Content read successfully.");
+                                                            "Content read successfully."
+                                                                .to_string();
                                                     }
                                                     Err(e) => {
                                                         command_result =
@@ -315,7 +302,7 @@ fn main() -> color_eyre::Result<()> {
                             }
                             KeyCode::Char('w') => match write_file(&open_file) {
                                 Ok(_) => {
-                                    command_result = format!("Content written successfully.");
+                                    command_result = "Content written successfully.".to_string();
                                 }
                                 Err(e) => {
                                     command_result = format!("Error writing to file: {}", e);
@@ -331,7 +318,7 @@ fn main() -> color_eyre::Result<()> {
                                 // Prevents characters from being typed while control is pressed
                                 if key.modifiers != KeyModifiers::CONTROL {
                                     if !swapped_to_editing {
-                                        if open_file.text[open_file.cursor_pos.y].len() != 0 {
+                                        if !open_file.text[open_file.cursor_pos.y].is_empty() {
                                             open_file.cursor_pos.x += 1;
 
                                             if open_file.cursor_pos.x
@@ -359,8 +346,8 @@ fn main() -> color_eyre::Result<()> {
                                         f32::ceil((open_file.cursor_pos.x as f32 + 0.1) / 4.0)
                                             as usize
                                             * 4
-                                            - open_file.cursor_pos.x as usize;
-                                    if open_file.text[open_file.cursor_pos.y].len() != 0 {
+                                            - open_file.cursor_pos.x;
+                                    if !open_file.text[open_file.cursor_pos.y].is_empty() {
                                         open_file.cursor_pos.x += spaces_to_next_tab;
 
                                         if open_file.cursor_pos.x
@@ -385,23 +372,20 @@ fn main() -> color_eyre::Result<()> {
                             KeyCode::Backspace => {
                                 if open_file.selected.is_some() {
                                     let mut passed = false;
-                                    match &mut open_file.selected {
-                                        Some(data) => {
-                                            clean_slection(&open_file.text, data);
+                                    if let Some(data) = &mut open_file.selected {
+                                        clean_slection(&open_file.text, data);
 
-                                            match remove_selection(
-                                                &mut open_file.text,
-                                                &mut open_file.cursor_pos,
-                                                &data,
-                                            ) {
-                                                Ok(_) => passed = true,
-                                                Err(e) => {
-                                                    command_result =
-                                                        format!("Error deleting text: {}", e)
-                                                }
+                                        match remove_selection(
+                                            &mut open_file.text,
+                                            &mut open_file.cursor_pos,
+                                            &data,
+                                        ) {
+                                            Ok(_) => passed = true,
+                                            Err(e) => {
+                                                command_result =
+                                                    format!("Error deleting text: {}", e)
                                             }
                                         }
-                                        _ => {}
                                     }
 
                                     if passed {
@@ -423,7 +407,7 @@ fn main() -> color_eyre::Result<()> {
 
                                     open_file.cursor_pos.x =
                                         open_file.text[open_file.cursor_pos.y - 1].len() - 1;
-                                    if open_file.text[open_file.cursor_pos.y].len() > 0 {
+                                    if !open_file.text[open_file.cursor_pos.y].is_empty() {
                                         _ = open_file.text[open_file.cursor_pos.y - 1].pop();
                                     }
 
@@ -438,23 +422,20 @@ fn main() -> color_eyre::Result<()> {
                             KeyCode::Delete => {
                                 if open_file.selected.is_some() {
                                     let mut passed = false;
-                                    match &mut open_file.selected {
-                                        Some(data) => {
-                                            clean_slection(&open_file.text, data);
+                                    if let Some(data) = &mut open_file.selected {
+                                        clean_slection(&open_file.text, data);
 
-                                            match remove_selection(
-                                                &mut open_file.text,
-                                                &mut open_file.cursor_pos,
-                                                &data,
-                                            ) {
-                                                Ok(_) => passed = true,
-                                                Err(e) => {
-                                                    command_result =
-                                                        format!("Error deleting text: {}", e)
-                                                }
+                                        match remove_selection(
+                                            &mut open_file.text,
+                                            &mut open_file.cursor_pos,
+                                            &data,
+                                        ) {
+                                            Ok(_) => passed = true,
+                                            Err(e) => {
+                                                command_result =
+                                                    format!("Error deleting text: {}", e)
                                             }
                                         }
-                                        _ => {}
                                     }
 
                                     if passed {
@@ -689,32 +670,25 @@ fn main() -> color_eyre::Result<()> {
 
                             KeyCode::Char('c') => {
                                 if key.modifiers == KeyModifiers::CONTROL {
-                                    match &mut open_file.selected {
-                                        Some(selected) => {
-                                            let mut selected_text: String = "".to_string();
-                                            clean_slection(&open_file.text, selected);
+                                    if let Some(selected) = &mut open_file.selected {
+                                        let mut selected_text: String = "".to_string();
+                                        clean_slection(&open_file.text, selected);
 
-                                            selected.sort_by_key(|p| (p.y, p.x));
-                                            reverse(selected);
+                                        selected.sort_by_key(|p| (p.y, p.x));
+                                        reverse(selected);
 
-                                            for pos in selected {
-                                                selected_text.insert(
-                                                    0,
-                                                    open_file.text[pos.y]
-                                                        .chars()
-                                                        .collect::<Vec<char>>()[pos.x],
-                                                )
-                                            }
-
-                                            match clipboard.set_text(selected_text) {
-                                                Err(e) => {
-                                                    command_result =
-                                                        format!("Error copying text: {}", e);
-                                                }
-                                                _ => {}
-                                            }
+                                        for pos in selected {
+                                            selected_text.insert(
+                                                0,
+                                                open_file.text[pos.y]
+                                                    .chars()
+                                                    .collect::<Vec<char>>()[pos.x],
+                                            )
                                         }
-                                        None => {}
+
+                                        if let Err(e) = clipboard.set_text(selected_text) {
+                                            command_result = format!("Error copying text: {}", e);
+                                        }
                                     }
                                 }
                             }
@@ -840,7 +814,7 @@ fn render(
     frame.render_widget(bottom_left.left_aligned(), bottom);
 
     let mut cmd_text = command_text.clone();
-    if command_text.text == "".to_string() && command_result != &"".to_string() {
+    if command_text.text.is_empty() && !command_result.is_empty() {
         cmd_text.text = command_result.clone();
     }
 
@@ -885,7 +859,7 @@ pub fn render_text_data(
                     let mut begin_text = text[line].clone();
                     let mut end_text = begin_text.split_off(cursor_pos.x);
                     let mut cursor_text = String::from("");
-                    if end_text.len() > 0 {
+                    if !end_text.is_empty() {
                         cursor_text = end_text.remove(0).to_string();
                     }
 
@@ -950,15 +924,15 @@ pub fn render_text_file(
             match &selected {
                 Some(data) => {
                     let mut new_line: String = "".to_string();
-                    text[line].clone().chars().into_iter().for_each(|c| {
+                    for c in text[line].chars() {
                         if c == '\n' {
                             new_line.push(' ')
                         } else {
                             new_line.push(c)
                         }
-                    });
+                    }
 
-                    if new_line.len() == 0 {
+                    if new_line.is_empty() {
                         new_line.push(' ');
                     }
 
@@ -968,35 +942,35 @@ pub fn render_text_file(
                 None => {
                     if show_cursor {
                         let mut new_line: String = "".to_string();
-                        text[line].clone().chars().into_iter().for_each(|c| {
+                        for c in text[line].chars() {
                             if c == '\n' {
                                 new_line.push(' ')
                             } else {
                                 new_line.push(c)
                             }
-                        });
+                        }
 
-                        if new_line.len() == 0 {
+                        if new_line.is_empty() {
                             new_line.push(' ');
                         }
                         current_line = highlight_text(
                             &new_line,
                             line,
-                            &vec![cursor_pos.copy()],
+                            &vec![*cursor_pos],
                             cursor_pos,
                             *cursor_colour,
                         );
                     } else {
                         let mut new_line: String = "".to_string();
-                        text[line].clone().chars().into_iter().for_each(|c| {
+                        for c in text[line].chars() {
                             if c == '\n' {
                                 new_line.push(' ')
                             } else {
                                 new_line.push(c)
                             }
-                        });
+                        }
 
-                        if new_line.len() == 0 {
+                        if new_line.is_empty() {
                             new_line.push(' ');
                         }
 
@@ -1105,7 +1079,7 @@ pub fn render_line_data(
             let mut begin_text = text.clone();
             let mut end_text = begin_text.split_off(cursor_pos.x);
             let mut cursor_text = String::from("");
-            if end_text.len() > 0 {
+            if !end_text.is_empty() {
                 cursor_text = end_text.remove(0).to_string();
             }
 
@@ -1172,14 +1146,14 @@ fn move_cursor_down(text: &Vec<String>, cursor_pos: &mut Vec2) {
     if cursor_pos.y < text.len() - 1 && cursor_pos.y < u16::MAX as usize {
         if cursor_pos.x < text[cursor_pos.y + 1].len() {
             cursor_pos.y += 1;
-        } else if text[cursor_pos.y + 1].len() == 0 {
+        } else if text[cursor_pos.y + 1].is_empty() {
             cursor_pos.x = 0;
             cursor_pos.y += 1;
         } else {
             cursor_pos.x = (text[cursor_pos.y + 1].len() as i32 - 1).clamp(0, i32::MAX) as usize;
             cursor_pos.y += 1;
         }
-    } else if text[cursor_pos.y].len() != 0 && cursor_pos.y == text.len() - 1 {
+    } else if !text[cursor_pos.y].is_empty() && cursor_pos.y == text.len() - 1 {
         cursor_pos.x = (text[cursor_pos.y].len() as i32 - 1).clamp(0, i32::MAX) as usize;
     }
 }
@@ -1189,7 +1163,7 @@ fn move_cursor_up(text: &Vec<String>, cursor_pos: &mut Vec2) {
     if cursor_pos.y > 0 {
         if cursor_pos.x < text[cursor_pos.y - 1].len() {
             cursor_pos.y -= 1;
-        } else if text[cursor_pos.y - 1].len() == 0 {
+        } else if text[cursor_pos.y - 1].is_empty() {
             cursor_pos.x = (text[cursor_pos.y - 1].len() as i32 - 1).clamp(0, i32::MAX) as usize;
             cursor_pos.y -= 1;
         } else {
@@ -1213,7 +1187,7 @@ fn move_cursor_left(text: &Vec<String>, cursor_pos: &mut Vec2) {
 
 /// Logic for moving the cursor right
 fn move_cursor_right(text: &Vec<String>, cursor_pos: &mut Vec2) {
-    if text[cursor_pos.y].len() != 0
+    if !text[cursor_pos.y].is_empty()
         && cursor_pos.x < ((text[cursor_pos.y].len() as i32 - 1).clamp(0, i32::MAX) as usize)
         && cursor_pos.x < u16::MAX as usize
     {
@@ -1289,7 +1263,7 @@ pub fn cursor_right(
 /// Writes/overwrites a text file with input data.
 pub fn write_file(text_file: &TextFile) -> Result<()> {
     if text_file.text.len() > 1 {
-        let file_path = text_file.path.clone() + text_file.name.clone().as_str();
+        let file_path = text_file.path.clone() + text_file.name.as_str();
         let mut result: Result<()>;
         let mut line: usize = 1;
 
@@ -1302,8 +1276,8 @@ pub fn write_file(text_file: &TextFile) -> Result<()> {
 
         let mut file = OpenOptions::new()
             .create(true)
-            .write(true)
             .append(true)
+            .truncate(false)
             .open(&file_path)?;
         _ = file.lock();
 
@@ -1317,7 +1291,7 @@ pub fn write_file(text_file: &TextFile) -> Result<()> {
 
         return result;
     } else if text_file.text.len() == 1 {
-        let file_path = text_file.path.clone() + text_file.name.clone().as_str();
+        let file_path = text_file.path.clone() + text_file.name.as_str();
         let result: Result<()>;
 
         let mut file = File::create(file_path)?;
@@ -1360,7 +1334,7 @@ pub fn read_file(output_file: &mut TextFile, file_path: &String) -> Result<()> {
                         tmp_file.text.push(ip);
                     }
 
-                    if tmp_file.text[index].chars().last() != Some('\n') {
+                    if !tmp_file.text[index].ends_with('\n') {
                         tmp_file.text[index].push('\n');
                     }
                     index += 1;
@@ -1403,9 +1377,7 @@ pub fn highlight_text(
     cursor_colour: [u8; 3],
 ) -> Line<'static> {
     let mut vec_line: Vec<Span> = vec![];
-    let tmp_line = line.to_owned() + "";
-
-    for char in tmp_line.chars() {
+    for char in line.chars() {
         vec_line.push(Span::from(char.to_string()))
     }
 
@@ -1504,7 +1476,7 @@ pub fn remove_text(text: &mut Vec<String>, selection: &Vec<Vec2>) -> Result<Stri
                 new_text[iline].push(text[iline].chars().collect::<Vec<char>>()[ichar]);
             }
         }
-        if changed && new_text[iline] == "".to_string() {
+        if changed && new_text[iline].is_empty() {
             removable_lines.push(iline);
         }
     }
@@ -1518,7 +1490,7 @@ pub fn remove_text(text: &mut Vec<String>, selection: &Vec<Vec2>) -> Result<Stri
         };
         for pos in selection {
             if pos.y < smallest.y || (pos.y == smallest.y && pos.x < smallest.x) {
-                smallest = pos.clone();
+                smallest = *pos;
             }
         }
 
@@ -1545,7 +1517,7 @@ pub fn remove_text(text: &mut Vec<String>, selection: &Vec<Vec2>) -> Result<Stri
             }
         }
 
-        if text.len() < 1 {
+        if text.is_empty() {
             text.push("".to_string());
         }
 
@@ -1571,7 +1543,7 @@ pub fn remove_selection(
             };
             for pos in selection {
                 if pos.y < smallest.y || (pos.y == smallest.y && pos.x < smallest.x) {
-                    smallest = pos.clone();
+                    smallest = *pos;
                 }
             }
 
