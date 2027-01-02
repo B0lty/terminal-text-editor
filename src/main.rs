@@ -459,7 +459,7 @@ fn main() -> color_eyre::Result<()> {
                                     open_file.text[open_file.cursor_pos.y]
                                         .remove(open_file.cursor_pos.x);
                                 } else if open_file.cursor_pos.x
-                                    == open_file.text[open_file.cursor_pos.y].len()
+                                    == open_file.text[open_file.cursor_pos.y].len() - 1
                                     && open_file.cursor_pos.y != open_file.text.len() - 1
                                 {
                                     let next_ln: String =
@@ -1240,12 +1240,7 @@ pub fn write_file(text_file: &TextFile) -> Result<()> {
         _ = file.lock();
 
         while result.is_ok() && line < text_file.text.len() {
-            let tmp_result = file.write(&text_file.text[0].as_bytes()).err();
-
-            match tmp_result {
-                Some(e) => result = Err(e),
-                None => result = Ok(()),
-            };
+            result = file.write_all(&text_file.text[line].as_bytes());
 
             line += 1;
         }
