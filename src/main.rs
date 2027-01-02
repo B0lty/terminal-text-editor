@@ -423,7 +423,10 @@ fn main() -> color_eyre::Result<()> {
 
                                     open_file.cursor_pos.x =
                                         open_file.text[open_file.cursor_pos.y - 1].len() - 1;
-                                    _ = open_file.text[open_file.cursor_pos.y - 1].pop();
+                                    if open_file.text[open_file.cursor_pos.y - 1].len() > 0 {
+                                        _ = open_file.text[open_file.cursor_pos.y - 1].pop();
+                                    }
+
                                     open_file.text[open_file.cursor_pos.y - 1]
                                         .push_str(next_ln.as_str());
 
@@ -836,21 +839,17 @@ fn render(
     let bottom_left = Line::from(Span::from(mode_text).bold());
     frame.render_widget(bottom_left.left_aligned(), bottom);
 
-    let mut cmd_text: String;
+    let mut cmd_text = command_text.clone();
     if command_text.text == "".to_string() && command_result != &"".to_string() {
-        cmd_text = command_result.clone();
-        cmd_text.insert_str(0, ">> ");
-    } else {
-        cmd_text = command_text.text.clone();
-        cmd_text.insert_str(0, ">> ");
+        cmd_text.text = command_result.clone();
     }
 
-    render_command_line(frame, last_cmd, command_text, false);
+    render_command_line(frame, last_cmd, &mut cmd_text, false);
 }
 
 /// Render a list.
 pub fn render_list(frame: &mut Frame, area: Rect, list_state: &mut ListState) {
-    let items = ["Encoder [1]", "Decoder [2]", "Quit    [q]"];
+    let items = ["item 1", "item 2", "item 3"];
     let list = List::new(items)
         .style(Color::White)
         .highlight_style(Modifier::REVERSED)
@@ -950,8 +949,21 @@ pub fn render_text_file(
         {
             match &selected {
                 Some(data) => {
+                    let mut new_line: String = "".to_string();
+                    text[line].clone().chars().into_iter().for_each(|c| {
+                        if c == '\n' {
+                            new_line.push(' ')
+                        } else {
+                            new_line.push(c)
+                        }
+                    });
+
+                    if new_line.len() == 0 {
+                        new_line.push(' ');
+                    }
+
                     current_line =
-                        highlight_text(&text[line], line, data, &cursor_pos, *cursor_colour);
+                        highlight_text(&new_line, line, data, &cursor_pos, *cursor_colour);
                 }
                 None => {
                     if show_cursor {
@@ -975,7 +987,20 @@ pub fn render_text_file(
                             *cursor_colour,
                         );
                     } else {
-                        current_line = Line::from(text[line].clone());
+                        let mut new_line: String = "".to_string();
+                        text[line].clone().chars().into_iter().for_each(|c| {
+                            if c == '\n' {
+                                new_line.push(' ')
+                            } else {
+                                new_line.push(c)
+                            }
+                        });
+
+                        if new_line.len() == 0 {
+                            new_line.push(' ');
+                        }
+
+                        current_line = Line::from(new_line);
                     }
                 }
             }
@@ -1510,7 +1535,7 @@ pub fn remove_text(text: &mut Vec<String>, selection: &Vec<Vec2>) -> Result<Stri
             }
         }
         if text.len() != new_text.len() {
-            if smallest.y as i32 + 1 <= text.len() as i32 {
+            if smallest.y + 1 < text.len() {
                 let next_ln: String = text[smallest.y + 1].clone();
                 text[smallest.y].push_str(next_ln.as_str());
 
@@ -1549,9 +1574,9 @@ pub fn remove_selection(
             }
 
             *cursor_pos = smallest;
-            if cursor_pos.x as i32 - 1 > 0 {
-                cursor_pos.x -= 1;
-            }
+            // if cursor_pos.x as i32 - 1 > 0 {
+            //     cursor_pos.x -= 1;
+            // }
 
             return Ok(value);
         }
@@ -1675,8 +1700,11 @@ mod tests {
 
     #[test]
     fn test_remove_selection() {
-        let mut text: Vec<String> =
-            vec!["Hello".to_string(), "wxxxorld".to_string(), "!".to_string()];
+        let mut text: Vec<String> = vec![
+            "Hello\n".to_string(),
+            "world\n".to_string(),
+            "!\n".to_string(),
+        ];
         let mut cursor_pos = Vec2 { x: 2, y: 1 };
         let passed: bool;
 
@@ -1684,9 +1712,17 @@ mod tests {
             &mut text,
             &mut cursor_pos,
             &vec![
+                Vec2 { x: 4, y: 0 },
+                Vec2 { x: 5, y: 0 },
+                Vec2 { x: 6, y: 0 },
+                Vec2 { x: 0, y: 1 },
                 Vec2 { x: 1, y: 1 },
                 Vec2 { x: 2, y: 1 },
                 Vec2 { x: 3, y: 1 },
+                Vec2 { x: 4, y: 1 },
+                Vec2 { x: 5, y: 1 },
+                Vec2 { x: 6, y: 1 },
+                Vec2 { x: 7, y: 1 },
             ],
         ) {
             Ok(_) => passed = true,
@@ -1694,16 +1730,17 @@ mod tests {
         }
 
         assert_eq!(passed, true);
-        assert_eq!(cursor_pos, Vec2 { x: 1, y: 1 });
-        assert_eq!(
-            text,
-            vec!["Hello".to_string(), "world".to_string(), "!".to_string()]
-        )
+        assert_eq!(text, vec!["Hell!\n".to_string()]);
+        assert_eq!(cursor_pos, Vec2 { x: 4, y: 0 });
     }
 
     #[test]
     fn test_clean_selection() {
-        let text = vec!["Hello".to_string(), "world".to_string(), "!".to_string()];
+        let text = vec![
+            "Hello\n".to_string(),
+            "world\n".to_string(),
+            "!\n".to_string(),
+        ];
         let mut selection = vec![
             Vec2 { x: 3, y: 1 },
             Vec2 { x: 4, y: 1 },
@@ -1714,7 +1751,14 @@ mod tests {
 
         clean_slection(&text, &mut selection);
 
-        assert_eq!(selection, vec![Vec2 { x: 3, y: 1 }, Vec2 { x: 4, y: 1 }]);
+        assert_eq!(
+            selection,
+            vec![
+                Vec2 { x: 3, y: 1 },
+                Vec2 { x: 4, y: 1 },
+                Vec2 { x: 5, y: 1 }
+            ]
+        );
     }
 
     #[test]
