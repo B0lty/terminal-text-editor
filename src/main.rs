@@ -14,6 +14,13 @@ use std::io::{BufReader, Lines};
 
 use arboard::Clipboard;
 
+#[derive(PartialEq)]
+enum Mode {
+    Normal,
+    Insert,
+    Command,
+}
+
 #[derive(PartialEq, Eq, Copy, Clone, Debug, PartialOrd, Ord)]
 pub struct Vec2 {
     x: usize,
@@ -245,7 +252,7 @@ fn main() -> color_eyre::Result<()> {
 
     let mut clipboard = Clipboard::new().unwrap();
 
-    let mut typing_state = 0;
+    let mut typing_mode = Mode::Normal;
 
     let mut open_file: TextFile = build_cur_col_txt_file(
         "Test.txt".to_string(),
@@ -267,20 +274,20 @@ fn main() -> color_eyre::Result<()> {
                 render(
                     frame,
                     &mut open_file,
-                    &typing_state,
+                    &typing_mode,
                     &mut command_text,
                     &command_result,
                 )
             })?;
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Release => {
-                    if typing_state >= 1 && key.code == KeyCode::Char('i') {
+                    if typing_mode == Mode::Insert && key.code == KeyCode::Char('i') {
                         swapped_to_editing = false;
-                        typing_state = 1;
+                        typing_mode = Mode::Insert;
                     }
                 }
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
-                    if typing_state == -1 {
+                    if typing_mode == Mode::Command {
                         // Command mode/ Invoke mode
                         match key.code {
                             KeyCode::Char(c) => {
@@ -303,7 +310,7 @@ fn main() -> color_eyre::Result<()> {
                                 }
                             }
                             KeyCode::Esc => {
-                                typing_state = 0;
+                                typing_mode = Mode::Normal;
                                 command_text.reset();
                                 prev_commands.index = 0;
                             }
@@ -412,7 +419,7 @@ fn main() -> color_eyre::Result<()> {
                                 }
 
                                 command_text.reset();
-                                typing_state = 0;
+                                typing_mode = Mode::Normal;
                             }
                             KeyCode::Backspace
                                 if command_text.cursor_pos.x <= command_text.text.len()
@@ -425,12 +432,12 @@ fn main() -> color_eyre::Result<()> {
                             }
                             _ => {}
                         }
-                    } else if typing_state == 0 {
+                    } else if typing_mode == Mode::Normal {
                         // Normal mode
                         match key.code {
                             KeyCode::Char('q') | KeyCode::Esc => break Ok(()),
                             KeyCode::Char('i') => {
-                                typing_state = 1;
+                                typing_mode = Mode::Insert;
                                 swapped_to_editing = true;
                             }
                             KeyCode::Char('h') => open_file.cursor_left(),
@@ -438,7 +445,7 @@ fn main() -> color_eyre::Result<()> {
                             KeyCode::Char('k') => open_file.cursor_up(),
                             KeyCode::Char('j') => open_file.cursor_down(),
                             KeyCode::Char(' ') => {
-                                typing_state = -1;
+                                typing_mode = Mode::Command;
                                 command_result = "".to_string();
                             }
                             KeyCode::Char('w') => match open_file.write_file() {
@@ -451,10 +458,10 @@ fn main() -> color_eyre::Result<()> {
                             },
                             _ => {}
                         }
-                    } else if typing_state >= 1 {
+                    } else if typing_mode == Mode::Insert {
                         // Insert / editing mode
                         match key.code {
-                            KeyCode::Esc => typing_state = 0,
+                            KeyCode::Esc => typing_mode = Mode::Normal,
                             KeyCode::Char(c) => {
                                 // Prevents characters from being typed while control is pressed
                                 if key.modifiers != KeyModifiers::CONTROL && !swapped_to_editing {
@@ -621,7 +628,7 @@ fn main() -> color_eyre::Result<()> {
                             _ => {}
                         }
                     }
-                    if typing_state != -1 {
+                    if typing_mode != Mode::Command {
                         // NOT Command mode/ Invoke mode
                         match key.code {
                             // Cursor movement for the open file
@@ -839,8 +846,8 @@ fn main() -> color_eyre::Result<()> {
                 }
                 _ => {}
             }
-            match typing_state {
-                1 => open_file.cursor_colour = CURSOR_COLOUR_INS,
+            match typing_mode {
+                Mode::Insert => open_file.cursor_colour = CURSOR_COLOUR_INS,
                 _ => open_file.cursor_colour = CURSOR_COLOUR_NOR,
             }
         }
@@ -851,7 +858,7 @@ fn main() -> color_eyre::Result<()> {
 fn render(
     frame: &mut Frame,
     text_file: &mut TextFile,
-    typing_state: &i32,
+    typing_mode: &Mode,
     command_text: &mut TextLine,
     command_result: &str,
 ) {
@@ -916,9 +923,9 @@ fn render(
     ]);
     frame.render_widget(bottom_right.right_aligned(), bottom);
 
-    let mode_text: String = if typing_state >= &mut 1 {
+    let mode_text: String = if *typing_mode == Mode::Insert {
         String::from("--INSERT--")
-    } else if typing_state == &mut -1 {
+    } else if *typing_mode == Mode::Command {
         String::from("--INVOKE--")
     } else {
         String::from("--NORMAL--")
