@@ -5,7 +5,7 @@ use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, List, ListState, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Clear, List, ListState, Paragraph, Wrap};
 
 use std::fs::File;
 use std::fs::OpenOptions;
@@ -43,6 +43,7 @@ pub struct TextFile {
 pub struct TextLine {
     text: String,
     cursor_pos: Vec2,
+    screen_scroll: Vec2,
 }
 
 pub struct IndxTextLines {
@@ -72,6 +73,7 @@ fn build_text_line() -> TextLine {
     return TextLine {
         text: String::from(""),
         cursor_pos: Vec2 { x: 0, y: 0 },
+        screen_scroll: Vec2 { x: 0, y: 0 },
     };
 }
 
@@ -80,6 +82,7 @@ fn build_full_text_line(content: String) -> TextLine {
     return TextLine {
         text: content,
         cursor_pos: Vec2 { x: length, y: 0 },
+        screen_scroll: Vec2 { x: length, y: 0 },
     };
 }
 
@@ -128,7 +131,7 @@ fn main() -> color_eyre::Result<()> {
                     frame,
                     &mut open_file,
                     &typing_state,
-                    &command_text,
+                    &mut command_text,
                     &command_result,
                 )
             })?;
@@ -756,7 +759,7 @@ fn render(
     frame: &mut Frame,
     text_file: &mut TextFile,
     typing_state: &i32,
-    command_text: &TextLine,
+    command_text: &mut TextLine,
     command_result: &String,
 ) {
     let vertical = Layout::vertical([
@@ -842,7 +845,7 @@ fn render(
         cmd_text.insert_str(0, ">> ");
     }
 
-    render_line_data(frame, last_cmd, &cmd_text, false, &command_text.cursor_pos);
+    render_command_line(frame, last_cmd, command_text, false);
 }
 
 /// Render a list.
@@ -1056,9 +1059,12 @@ pub fn render_text_file(
 pub fn render_line_data(
     frame: &mut Frame,
     area: Rect,
-    text: &String,
+    TextLine {
+        text,
+        cursor_pos,
+        screen_scroll,
+    }: &mut TextLine,
     show_cursor: bool,
-    cursor_pos: &Vec2,
 ) {
     let cursor_line: Line;
 
@@ -1088,11 +1094,41 @@ pub fn render_line_data(
         cursor_line = Line::from(Span::from(text.clone()));
     }
 
+    screen_scroll.x =
+        (cursor_pos.x as i32 - area.width as i32 + 5).clamp(0, u16::MAX as i32) as usize;
+
     let paragraph = Paragraph::new(cursor_line)
         .style(Color::White)
-        .scroll((0, 0));
+        .scroll((0, screen_scroll.x as u16));
 
     frame.render_widget(paragraph, area);
+}
+
+fn render_command_line(frame: &mut Frame, area: Rect, line: &mut TextLine, show_cursor: bool) {
+    render_line_data(
+        frame,
+        area.offset(ratatui::layout::Offset { x: 3, y: 0 }),
+        line,
+        show_cursor,
+    );
+
+    frame.render_widget(
+        Clear,
+        area.resize(ratatui::layout::Size {
+            width: 3,
+            height: 1,
+        }),
+    );
+
+    let widget = Paragraph::new(Span::from(">> ").white());
+
+    frame.render_widget(
+        widget,
+        area.resize(ratatui::layout::Size {
+            width: 3,
+            height: 1,
+        }),
+    );
 }
 
 /// Render a long paragraph that wraps text.
