@@ -423,7 +423,7 @@ fn main() -> color_eyre::Result<()> {
 
                                     open_file.cursor_pos.x =
                                         open_file.text[open_file.cursor_pos.y - 1].len() - 1;
-                                    if open_file.text[open_file.cursor_pos.y - 1].len() > 0 {
+                                    if open_file.text[open_file.cursor_pos.y].len() > 0 {
                                         _ = open_file.text[open_file.cursor_pos.y - 1].pop();
                                     }
 
@@ -1218,7 +1218,9 @@ fn move_cursor_right(text: &Vec<String>, cursor_pos: &mut Vec2) {
         && cursor_pos.x < u16::MAX as usize
     {
         cursor_pos.x += 1;
-    } else if cursor_pos.x == text[cursor_pos.y].len() - 1 && cursor_pos.y < text.len() - 1 {
+    } else if cursor_pos.x == (text[cursor_pos.y].len() as i32 - 1) as usize
+        && cursor_pos.y < (text.len() as i32 - 1) as usize
+    {
         cursor_pos.y += 1;
         cursor_pos.x = 0;
     }
