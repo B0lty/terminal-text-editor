@@ -1,5 +1,6 @@
 //! [Ratatui]: https://github.com/ratatui/ratatui
 
+use color_eyre::eyre::{ErrReport, Result, eyre};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
@@ -8,9 +9,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListState, Paragraph, Wrap};
 
 use std::fs::File;
-use std::fs::OpenOptions;
 use std::io::prelude::*;
-use std::io::{BufReader, Lines, Result};
+use std::io::{BufReader, Lines};
 
 use arboard::Clipboard;
 
@@ -28,6 +28,152 @@ pub struct TextFile {
     selected: Option<Vec<Vec2>>,
     cursor_colour: [u8; 3],
     screen_scroll: Vec2,
+}
+
+impl TextFile {
+    fn insert_at_cursor(&mut self, text: &str) -> Result<()> {
+        let value = insert_text(&mut self.text, &self.cursor_pos, text)?;
+        self.cursor_pos.x += text.len();
+        Ok(value)
+    }
+    fn delete_selection(&mut self) -> Result<String> {
+        if let Some(selection) = self.selected.take() {
+            let value = remove_text(&mut self.text, &selection)?;
+            let mut smallest = Vec2 {
+                x: u32::MAX as usize,
+                y: u32::MAX as usize,
+            };
+            for pos in selection {
+                if pos.y < smallest.y || (pos.y == smallest.y && pos.x < smallest.x) {
+                    smallest = pos;
+                }
+            }
+
+            self.cursor_pos = smallest;
+
+            Ok(value)
+        } else {
+            Err(eyre!("Selection is empty."))
+        }
+    }
+
+    /// Logic for moving the cursor down
+    fn cursor_down(&mut self) {
+        if self.cursor_pos.y < self.text.len() - 1 && self.cursor_pos.y < u16::MAX as usize {
+            if self.cursor_pos.x < self.text[self.cursor_pos.y + 1].len() {
+                self.cursor_pos.y += 1;
+            } else if self.text[self.cursor_pos.y + 1].is_empty() {
+                self.cursor_pos.x = 0;
+                self.cursor_pos.y += 1;
+            } else {
+                self.cursor_pos.x =
+                    (self.text[self.cursor_pos.y + 1].len() as i32 - 1).clamp(0, i32::MAX) as usize;
+                self.cursor_pos.y += 1;
+            }
+        } else if !self.text[self.cursor_pos.y].is_empty()
+            && self.cursor_pos.y == self.text.len() - 1
+        {
+            self.cursor_pos.x =
+                (self.text[self.cursor_pos.y].len() as i32 - 1).clamp(0, i32::MAX) as usize;
+        }
+    }
+
+    /// Logic for moving the cursor up
+    fn cursor_up(&mut self) {
+        if self.cursor_pos.y > 0 {
+            if self.cursor_pos.x < self.text[self.cursor_pos.y - 1].len() {
+                self.cursor_pos.y -= 1;
+            } else {
+                self.cursor_pos.x =
+                    (self.text[self.cursor_pos.y - 1].len() as i32 - 1).clamp(0, i32::MAX) as usize;
+                self.cursor_pos.y -= 1;
+            }
+        } else if self.cursor_pos.y == 0 {
+            self.cursor_pos.x = 0;
+        }
+    }
+
+    /// Logic for moving the cursor left
+    fn cursor_left(&mut self) {
+        if self.cursor_pos.x > 0 {
+            self.cursor_pos.x -= 1;
+        } else if self.cursor_pos.x == 0 && self.cursor_pos.y > 0 {
+            self.cursor_pos.y -= 1;
+            self.cursor_pos.x =
+                (self.text[self.cursor_pos.y].len() as i32 - 1).clamp(0, i32::MAX) as usize;
+        }
+    }
+
+    /// Logic for moving the cursor right
+    fn cursor_right(&mut self) {
+        if !self.text[self.cursor_pos.y].is_empty()
+            && self.cursor_pos.x
+                < ((self.text[self.cursor_pos.y].len() as i32 - 1).clamp(0, i32::MAX) as usize)
+            && self.cursor_pos.x < u16::MAX as usize
+        {
+            self.cursor_pos.x += 1;
+        } else if self.cursor_pos.x == (self.text[self.cursor_pos.y].len() as i32 - 1) as usize
+            && self.cursor_pos.y < (self.text.len() as i32 - 1) as usize
+        {
+            self.cursor_pos.y += 1;
+            self.cursor_pos.x = 0;
+        }
+    }
+
+    /// Writes/overwrites a text file with input data.
+    fn write_file(&self) -> Result<()> {
+        if self.text.is_empty() {
+            return Err(eyre!("The given file is empty."));
+        }
+
+        let file_path = self.path.clone() + self.name.as_str();
+        let mut file = File::create(&file_path)?;
+        _ = file.lock();
+
+        for line in &self.text {
+            file.write_all(line.as_bytes())?;
+        }
+
+        _ = file.unlock();
+
+        Ok(())
+    }
+
+    fn read_file(&mut self, file_path: &str) -> Result<()> {
+        let result: Result<()>;
+        let mut index: usize = 0;
+
+        let path_data: [String; 2] = seperate_path(file_path);
+
+        let mut tmp_file = build_cur_col_txt_file(
+            path_data[1].clone(),
+            path_data[0].clone(),
+            CURSOR_COLOUR_NOR,
+        );
+
+        match read_lines(file_path) {
+            Ok(lines) => {
+                result = Ok(());
+                for ip in lines.map_while(Result::ok) {
+                    if tmp_file.text.len() > index {
+                        tmp_file.text[index] = ip;
+                    } else {
+                        tmp_file.text.push(ip);
+                    }
+
+                    if !tmp_file.text[index].ends_with('\n') {
+                        tmp_file.text[index].push('\n');
+                    }
+                    index += 1;
+                }
+
+                *self = tmp_file;
+            }
+            Err(e) => result = Err(e),
+        }
+
+        result
+    }
 }
 
 #[derive(Clone)]
@@ -186,16 +332,12 @@ fn main() -> color_eyre::Result<()> {
                                 // Basic commands
                                 match command_text.text.as_str() {
                                     "gavia immer" => {
-                                        match insert_at_cursor(
-                                            &mut open_file.text,
-                                            &mut open_file.cursor_pos,
-                                            "what a common loon...".to_string(),
-                                        ) {
-                                            Ok(value) => command_result = value,
+                                        match open_file.insert_at_cursor("what a common loon...") {
+                                            Ok(_) => {}
                                             Err(value) => command_result = value.to_string(),
                                         }
                                     }
-                                    "write" | "w" => match write_file(&open_file) {
+                                    "write" | "w" => match open_file.write_file() {
                                         Ok(_) => {
                                             command_result =
                                                 "Content written successfully.".to_string();
@@ -252,7 +394,7 @@ fn main() -> color_eyre::Result<()> {
                                                     format!("Relocated file to: {}", argument);
                                             }
                                             "read" | "open" | "r" => {
-                                                match read_file(&mut open_file, &argument) {
+                                                match open_file.read_file(&argument) {
                                                     Ok(_) => {
                                                         command_result =
                                                             "Content read successfully."
@@ -291,15 +433,15 @@ fn main() -> color_eyre::Result<()> {
                                 typing_state = 1;
                                 swapped_to_editing = true;
                             }
-                            KeyCode::Char('h') => cursor_left(&mut open_file),
-                            KeyCode::Char('l') => cursor_right(&mut open_file),
-                            KeyCode::Char('k') => cursor_up(&mut open_file),
-                            KeyCode::Char('j') => cursor_down(&mut open_file),
+                            KeyCode::Char('h') => open_file.cursor_left(),
+                            KeyCode::Char('l') => open_file.cursor_right(),
+                            KeyCode::Char('k') => open_file.cursor_up(),
+                            KeyCode::Char('j') => open_file.cursor_down(),
                             KeyCode::Char(' ') => {
                                 typing_state = -1;
                                 command_result = "".to_string();
                             }
-                            KeyCode::Char('w') => match write_file(&open_file) {
+                            KeyCode::Char('w') => match open_file.write_file() {
                                 Ok(_) => {
                                     command_result = "Content written successfully.".to_string();
                                 }
@@ -371,11 +513,7 @@ fn main() -> color_eyre::Result<()> {
                                     if let Some(data) = &mut open_file.selected {
                                         clean_slection(&open_file.text, data);
 
-                                        match remove_selection(
-                                            &mut open_file.text,
-                                            &mut open_file.cursor_pos,
-                                            data,
-                                        ) {
+                                        match open_file.delete_selection() {
                                             Ok(_) => passed = true,
                                             Err(e) => {
                                                 command_result =
@@ -421,11 +559,7 @@ fn main() -> color_eyre::Result<()> {
                                     if let Some(data) = &mut open_file.selected {
                                         clean_slection(&open_file.text, data);
 
-                                        match remove_selection(
-                                            &mut open_file.text,
-                                            &mut open_file.cursor_pos,
-                                            data,
-                                        ) {
+                                        match open_file.delete_selection() {
                                             Ok(_) => passed = true,
                                             Err(e) => {
                                                 command_result =
@@ -492,7 +626,7 @@ fn main() -> color_eyre::Result<()> {
                         match key.code {
                             // Cursor movement for the open file
                             KeyCode::Left => {
-                                cursor_left(&mut open_file);
+                                open_file.cursor_left();
 
                                 if key.modifiers == KeyModifiers::SHIFT {
                                     match &mut open_file.selected {
@@ -508,7 +642,7 @@ fn main() -> color_eyre::Result<()> {
                                 }
                             }
                             KeyCode::Right => {
-                                cursor_right(&mut open_file);
+                                open_file.cursor_right();
 
                                 if key.modifiers == KeyModifiers::SHIFT {
                                     match &mut open_file.selected {
@@ -526,7 +660,7 @@ fn main() -> color_eyre::Result<()> {
                             KeyCode::Up => {
                                 let past_pos = open_file.cursor_pos;
 
-                                cursor_up(&mut open_file);
+                                open_file.cursor_up();
 
                                 if key.modifiers == KeyModifiers::SHIFT {
                                     for iline in open_file.cursor_pos.y..past_pos.y + 1 {
@@ -594,7 +728,7 @@ fn main() -> color_eyre::Result<()> {
                             KeyCode::Down => {
                                 let past_pos = open_file.cursor_pos;
 
-                                cursor_down(&mut open_file);
+                                open_file.cursor_down();
 
                                 if key.modifiers == KeyModifiers::SHIFT {
                                     for iline in past_pos.y..open_file.cursor_pos.y + 1 {
@@ -685,21 +819,14 @@ fn main() -> color_eyre::Result<()> {
                             }
                             KeyCode::Char('v') if key.modifiers == KeyModifiers::CONTROL => {
                                 match clipboard.get_text() {
-                                    Ok(text) => {
-                                        match insert_at_cursor(
-                                            &mut open_file.text,
-                                            &mut open_file.cursor_pos,
-                                            text,
-                                        ) {
-                                            Err(e) => {
-                                                command_result =
-                                                    format!("Error inserting text: {}", e)
-                                            }
-                                            Ok(_) => {
-                                                open_file.selected = None;
-                                            }
+                                    Ok(text) => match open_file.insert_at_cursor(text.as_str()) {
+                                        Err(e) => {
+                                            command_result = format!("Error inserting text: {}", e)
                                         }
-                                    }
+                                        Ok(_) => {
+                                            open_file.selected = None;
+                                        }
+                                    },
                                     Err(e) => {
                                         command_result =
                                             format!("Error fetching clipboard text: {}", e)
@@ -1126,180 +1253,9 @@ pub fn render_wrapped_paragraph(frame: &mut Frame, area: Rect, text: String, tit
     frame.render_widget(paragraph, area);
 }
 
-/// Logic for moving the cursor down
-fn move_cursor_down(text: &[String], cursor_pos: &mut Vec2) {
-    if cursor_pos.y < text.len() - 1 && cursor_pos.y < u16::MAX as usize {
-        if cursor_pos.x < text[cursor_pos.y + 1].len() {
-            cursor_pos.y += 1;
-        } else if text[cursor_pos.y + 1].is_empty() {
-            cursor_pos.x = 0;
-            cursor_pos.y += 1;
-        } else {
-            cursor_pos.x = (text[cursor_pos.y + 1].len() as i32 - 1).clamp(0, i32::MAX) as usize;
-            cursor_pos.y += 1;
-        }
-    } else if !text[cursor_pos.y].is_empty() && cursor_pos.y == text.len() - 1 {
-        cursor_pos.x = (text[cursor_pos.y].len() as i32 - 1).clamp(0, i32::MAX) as usize;
-    }
-}
-
-/// Logic for moving the cursor up
-fn move_cursor_up(text: &[String], cursor_pos: &mut Vec2) {
-    if cursor_pos.y > 0 {
-        if cursor_pos.x < text[cursor_pos.y - 1].len() {
-            cursor_pos.y -= 1;
-        } else {
-            cursor_pos.x = (text[cursor_pos.y - 1].len() as i32 - 1).clamp(0, i32::MAX) as usize;
-            cursor_pos.y -= 1;
-        }
-    } else if cursor_pos.y == 0 {
-        cursor_pos.x = 0;
-    }
-}
-
-/// Logic for moving the cursor left
-fn move_cursor_left(text: &[String], cursor_pos: &mut Vec2) {
-    if cursor_pos.x > 0 {
-        cursor_pos.x -= 1;
-    } else if cursor_pos.x == 0 && cursor_pos.y > 0 {
-        cursor_pos.y -= 1;
-        cursor_pos.x = (text[cursor_pos.y].len() as i32 - 1).clamp(0, i32::MAX) as usize;
-    }
-}
-
-/// Logic for moving the cursor right
-fn move_cursor_right(text: &[String], cursor_pos: &mut Vec2) {
-    if !text[cursor_pos.y].is_empty()
-        && cursor_pos.x < ((text[cursor_pos.y].len() as i32 - 1).clamp(0, i32::MAX) as usize)
-        && cursor_pos.x < u16::MAX as usize
-    {
-        cursor_pos.x += 1;
-    } else if cursor_pos.x == (text[cursor_pos.y].len() as i32 - 1) as usize
-        && cursor_pos.y < (text.len() as i32 - 1) as usize
-    {
-        cursor_pos.y += 1;
-        cursor_pos.x = 0;
-    }
-}
-
-/// Moves the cursor in a textfile down
-pub fn cursor_down(
-    TextFile {
-        text,
-        cursor_pos,
-        name: _,
-        path: _,
-        selected: _,
-        cursor_colour: _,
-        screen_scroll: _,
-    }: &mut TextFile,
-) {
-    move_cursor_down(text, cursor_pos);
-}
-
-/// Moves the cursor in a textfile up
-pub fn cursor_up(
-    TextFile {
-        text,
-        cursor_pos,
-        name: _,
-        path: _,
-        selected: _,
-        cursor_colour: _,
-        screen_scroll: _,
-    }: &mut TextFile,
-) {
-    move_cursor_up(text, cursor_pos)
-}
-
-/// Moves the cursor in a textfile left
-pub fn cursor_left(
-    TextFile {
-        text,
-        cursor_pos,
-        name: _,
-        path: _,
-        selected: _,
-        cursor_colour: _,
-        screen_scroll: _,
-    }: &mut TextFile,
-) {
-    move_cursor_left(text, cursor_pos);
-}
-
-/// Moves the cursor in a textfile right
-pub fn cursor_right(
-    TextFile {
-        text,
-        cursor_pos,
-        name: _,
-        path: _,
-        selected: _,
-        cursor_colour: _,
-        screen_scroll: _,
-    }: &mut TextFile,
-) {
-    move_cursor_right(text, cursor_pos);
-}
-
-/// Writes/overwrites a text file with input data.
-pub fn write_file(text_file: &TextFile) -> Result<()> {
-    if text_file.text.is_empty() {
-        return Err(eyre!("The given file is empty."));
-    }
-
-    let file_path = text_file.path.clone() + text_file.name.as_str();
-    let mut file = File::create(&file_path)?;
-    _ = file.lock();
-
-    for line in &text_file.text {
-        file.write_all(line.as_bytes())?;
-    }
-
-    _ = file.unlock();
-
-    Ok(())
-}
-
 fn read_lines(file_path: &str) -> Result<Lines<BufReader<File>>> {
     let file = File::open(file_path)?;
     Ok(BufReader::new(file).lines())
-}
-
-pub fn read_file(output_file: &mut TextFile, file_path: &str) -> Result<()> {
-    let result: Result<()>;
-    let mut index: usize = 0;
-
-    let path_data: [String; 2] = seperate_path(file_path);
-
-    let mut tmp_file = build_cur_col_txt_file(
-        path_data[1].clone(),
-        path_data[0].clone(),
-        CURSOR_COLOUR_NOR,
-    );
-
-    match read_lines(file_path) {
-        Ok(lines) => {
-            result = Ok(());
-            for ip in lines.map_while(Result::ok) {
-                if tmp_file.text.len() > index {
-                    tmp_file.text[index] = ip;
-                } else {
-                    tmp_file.text.push(ip);
-                }
-
-                if !tmp_file.text[index].ends_with('\n') {
-                    tmp_file.text[index].push('\n');
-                }
-                index += 1;
-            }
-
-            *output_file = tmp_file;
-        }
-        Err(e) => result = Err(e),
-    }
-
-    result
 }
 
 fn seperate_path(file_path: &str) -> [String; 2] {
@@ -1353,25 +1309,13 @@ pub fn highlight_text(
     Line::from_iter(vec_line)
 }
 
-fn insert_text(text: &mut [String], pos: &Vec2, ins_text: &str) -> Result<String> {
+fn insert_text(text: &mut [String], pos: &Vec2, ins_text: &str) -> Result<(), ErrReport> {
     if pos.y <= text.len() {
         text[pos.y].insert_str(pos.x, ins_text);
 
-        Ok("passed".to_string())
+        Ok(())
     } else {
-        Err(std::io::Error::other("The given position is not in range"))
-    }
-}
-
-pub fn insert_at_cursor(
-    text: &mut [String],
-    cursor_pos: &mut Vec2,
-    ins_text: String,
-) -> Result<String> {
-    {
-        let value = insert_text(text, cursor_pos, &ins_text)?;
-        cursor_pos.x += ins_text.len();
-        Ok(value)
+        return Err(eyre!("position ({}, {}) is out of range", pos.x, pos.y));
     }
 }
 
@@ -1469,33 +1413,7 @@ pub fn remove_text(text: &mut Vec<String>, selection: &Vec<Vec2>) -> Result<Stri
 
         Ok("passed".to_string())
     } else {
-        Err(std::io::Error::other("The selection is out of range."))
-    }
-}
-
-pub fn remove_selection(
-    text: &mut Vec<String>,
-    cursor_pos: &mut Vec2,
-    selection: &Vec<Vec2>,
-) -> Result<String> {
-    {
-        let value = remove_text(text, selection)?;
-        let mut smallest = Vec2 {
-            x: u32::MAX as usize,
-            y: u32::MAX as usize,
-        };
-        for pos in selection {
-            if pos.y < smallest.y || (pos.y == smallest.y && pos.x < smallest.x) {
-                smallest = *pos;
-            }
-        }
-
-        *cursor_pos = smallest;
-        // if cursor_pos.x as i32 - 1 > 0 {
-        //     cursor_pos.x -= 1;
-        // }
-
-        Ok(value)
+        Err(eyre!("The selection is out of range."))
     }
 }
 
@@ -1612,38 +1530,36 @@ mod tests {
 
     #[test]
     fn test_remove_selection() {
-        let mut text: Vec<String> = vec![
+        let mut file = build_text_file("name".to_string(), "path".to_string());
+        file.text = vec![
             "Hello\n".to_string(),
             "world\n".to_string(),
             "!\n".to_string(),
         ];
-        let mut cursor_pos = Vec2 { x: 2, y: 1 };
+        file.cursor_pos = Vec2 { x: 2, y: 1 };
+        file.selected = Some(vec![
+            Vec2 { x: 4, y: 0 },
+            Vec2 { x: 5, y: 0 },
+            Vec2 { x: 6, y: 0 },
+            Vec2 { x: 0, y: 1 },
+            Vec2 { x: 1, y: 1 },
+            Vec2 { x: 2, y: 1 },
+            Vec2 { x: 3, y: 1 },
+            Vec2 { x: 4, y: 1 },
+            Vec2 { x: 5, y: 1 },
+            Vec2 { x: 6, y: 1 },
+            Vec2 { x: 7, y: 1 },
+        ]);
         let passed: bool;
 
-        match remove_selection(
-            &mut text,
-            &mut cursor_pos,
-            &vec![
-                Vec2 { x: 4, y: 0 },
-                Vec2 { x: 5, y: 0 },
-                Vec2 { x: 6, y: 0 },
-                Vec2 { x: 0, y: 1 },
-                Vec2 { x: 1, y: 1 },
-                Vec2 { x: 2, y: 1 },
-                Vec2 { x: 3, y: 1 },
-                Vec2 { x: 4, y: 1 },
-                Vec2 { x: 5, y: 1 },
-                Vec2 { x: 6, y: 1 },
-                Vec2 { x: 7, y: 1 },
-            ],
-        ) {
+        match file.delete_selection() {
             Ok(_) => passed = true,
             _ => passed = false,
         }
 
         assert_eq!(passed, true);
-        assert_eq!(text, vec!["Hell!\n".to_string()]);
-        assert_eq!(cursor_pos, Vec2 { x: 4, y: 0 });
+        assert_eq!(file.text, vec!["Hell!\n".to_string()]);
+        assert_eq!(file.cursor_pos, Vec2 { x: 4, y: 0 });
     }
 
     #[test]
