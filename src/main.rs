@@ -62,6 +62,12 @@ fn build_text_file(name: String, path: String) -> TextFile {
     };
 }
 
+fn build_cur_col_txt_file(name: String, path: String, cursor_colour: [u8; 3]) -> TextFile {
+    let mut tmp = build_text_file(name, path);
+    tmp.cursor_colour = cursor_colour;
+    return tmp;
+}
+
 fn build_text_line() -> TextLine {
     return TextLine {
         text: String::from(""),
@@ -91,6 +97,8 @@ impl TextLine {
     }
 }
 
+static CURSOR_COLOUR: [u8; 3] = [66, 139, 255];
+
 fn main() -> color_eyre::Result<()> {
     color_eyre::install()?;
 
@@ -98,12 +106,13 @@ fn main() -> color_eyre::Result<()> {
 
     let mut typing_state = 0;
 
-    let mut open_file: TextFile = build_text_file(
+    let mut open_file: TextFile = build_cur_col_txt_file(
         "Test.txt".to_string(),
         "C:\\Users\\blank\\Downloads\\".to_string(),
+        CURSOR_COLOUR,
     );
 
-    open_file.cursor_colour = [66, 139, 255];
+    open_file.text[0].push('\n');
 
     let mut command_text: TextLine = build_text_line();
     let mut command_result: String = "".to_string();
@@ -324,7 +333,11 @@ fn main() -> color_eyre::Result<()> {
                                             if open_file.cursor_pos.x
                                                 == open_file.text[open_file.cursor_pos.y].len() + 1
                                             {
-                                                open_file.text[open_file.cursor_pos.y].push(c);
+                                                // open_file.text[open_file.cursor_pos.y].push(c);
+                                                let len =
+                                                    open_file.text[open_file.cursor_pos.y].len();
+                                                open_file.text[open_file.cursor_pos.y]
+                                                    .insert(len - 1, c);
                                             } else {
                                                 open_file.text[open_file.cursor_pos.y]
                                                     .insert(open_file.cursor_pos.x - 1, c);
@@ -405,7 +418,8 @@ fn main() -> color_eyre::Result<()> {
                                         open_file.text[open_file.cursor_pos.y].clone();
 
                                     open_file.cursor_pos.x =
-                                        open_file.text[open_file.cursor_pos.y - 1].len();
+                                        open_file.text[open_file.cursor_pos.y - 1].len() - 1;
+                                    _ = open_file.text[open_file.cursor_pos.y - 1].pop();
                                     open_file.text[open_file.cursor_pos.y - 1]
                                         .push_str(next_ln.as_str());
 
@@ -440,7 +454,7 @@ fn main() -> color_eyre::Result<()> {
                                         open_file.selected = None;
                                     }
                                 } else if open_file.cursor_pos.x
-                                    < open_file.text[open_file.cursor_pos.y].len()
+                                    < open_file.text[open_file.cursor_pos.y].len() - 1
                                 {
                                     open_file.text[open_file.cursor_pos.y]
                                         .remove(open_file.cursor_pos.x);
@@ -450,6 +464,7 @@ fn main() -> color_eyre::Result<()> {
                                 {
                                     let next_ln: String =
                                         open_file.text[open_file.cursor_pos.y + 1].clone();
+                                    _ = open_file.text[open_file.cursor_pos.y].pop();
                                     open_file.text[open_file.cursor_pos.y]
                                         .push_str(next_ln.as_str());
 
@@ -464,18 +479,23 @@ fn main() -> color_eyre::Result<()> {
                                         let line = open_file.text[open_file.cursor_pos.y].clone();
                                         let (before, after) = line.split_at(open_file.cursor_pos.x);
 
-                                        open_file.text[open_file.cursor_pos.y] = before.to_string();
-                                        open_file
-                                            .text
-                                            .insert(open_file.cursor_pos.y + 1, after.to_string());
+                                        let last = after.to_string();
+                                        let mut first = before.to_string();
+                                        first.push('\n');
+
+                                        open_file.text[open_file.cursor_pos.y] = first;
+                                        open_file.text.insert(open_file.cursor_pos.y + 1, last);
                                     } else {
                                         if open_file.cursor_pos.y < open_file.text.len() {
-                                            open_file.text.insert(
-                                                open_file.cursor_pos.y + 1,
-                                                String::from(""),
-                                            );
+                                            let mut new_line = "".to_string();
+                                            new_line.push('\n');
+                                            open_file
+                                                .text
+                                                .insert(open_file.cursor_pos.y + 1, new_line);
                                         } else {
-                                            open_file.text.push(String::from(""));
+                                            let mut new_line = "".to_string();
+                                            new_line.push('\n');
+                                            open_file.text.push(new_line);
                                         }
                                     }
 
@@ -927,7 +947,18 @@ pub fn render_text_file(
                 }
                 None => {
                     if show_cursor {
-                        let new_line = text[line].clone() + " ";
+                        let mut new_line: String = "".to_string();
+                        text[line].clone().chars().into_iter().for_each(|c| {
+                            if c == '\n' {
+                                new_line.push(' ')
+                            } else {
+                                new_line.push(c)
+                            }
+                        });
+
+                        if new_line.len() == 0 {
+                            new_line.push(' ');
+                        }
                         current_line = highlight_text(
                             &new_line,
                             line,
@@ -1079,11 +1110,11 @@ fn move_cursor_down(text: &Vec<String>, cursor_pos: &mut Vec2) {
             cursor_pos.x = 0;
             cursor_pos.y += 1;
         } else {
-            cursor_pos.x = text[cursor_pos.y + 1].len();
+            cursor_pos.x = (text[cursor_pos.y + 1].len() as i32 - 1).clamp(0, i32::MAX) as usize;
             cursor_pos.y += 1;
         }
     } else if text[cursor_pos.y].len() != 0 && cursor_pos.y == text.len() - 1 {
-        cursor_pos.x = text[cursor_pos.y].len();
+        cursor_pos.x = (text[cursor_pos.y].len() as i32 - 1).clamp(0, i32::MAX) as usize;
     }
 }
 
@@ -1093,10 +1124,10 @@ fn move_cursor_up(text: &Vec<String>, cursor_pos: &mut Vec2) {
         if cursor_pos.x < text[cursor_pos.y - 1].len() {
             cursor_pos.y -= 1;
         } else if text[cursor_pos.y - 1].len() == 0 {
-            cursor_pos.x = text[cursor_pos.y - 1].len();
+            cursor_pos.x = (text[cursor_pos.y - 1].len() as i32 - 1).clamp(0, i32::MAX) as usize;
             cursor_pos.y -= 1;
         } else {
-            cursor_pos.x = text[cursor_pos.y - 1].len();
+            cursor_pos.x = (text[cursor_pos.y - 1].len() as i32 - 1).clamp(0, i32::MAX) as usize;
             cursor_pos.y -= 1;
         }
     } else if cursor_pos.y == 0 {
@@ -1110,18 +1141,18 @@ fn move_cursor_left(text: &Vec<String>, cursor_pos: &mut Vec2) {
         cursor_pos.x -= 1;
     } else if cursor_pos.x == 0 && cursor_pos.y > 0 {
         cursor_pos.y -= 1;
-        cursor_pos.x = text[cursor_pos.y].len();
+        cursor_pos.x = (text[cursor_pos.y].len() as i32 - 1).clamp(0, i32::MAX) as usize;
     }
 }
 
 /// Logic for moving the cursor right
 fn move_cursor_right(text: &Vec<String>, cursor_pos: &mut Vec2) {
     if text[cursor_pos.y].len() != 0
-        && cursor_pos.x < (text[cursor_pos.y].len())
+        && cursor_pos.x < ((text[cursor_pos.y].len() as i32 - 1).clamp(0, i32::MAX) as usize)
         && cursor_pos.x < u16::MAX as usize
     {
         cursor_pos.x += 1;
-    } else if cursor_pos.x == text[cursor_pos.y].len() && cursor_pos.y < text.len() - 1 {
+    } else if cursor_pos.x == text[cursor_pos.y].len() - 1 && cursor_pos.y < text.len() - 1 {
         cursor_pos.y += 1;
         cursor_pos.x = 0;
     }
@@ -1197,10 +1228,7 @@ pub fn write_file(text_file: &TextFile) -> Result<()> {
         let mut file = File::create(&file_path)?;
         _ = file.lock();
 
-        let mut bytes: Vec<u8> = text_file.text[0].as_bytes().iter().cloned().collect();
-        bytes.push(10_u8);
-
-        result = file.write_all(&bytes);
+        result = file.write_all(&text_file.text[0].as_bytes());
 
         _ = file.unlock();
 
@@ -1212,14 +1240,7 @@ pub fn write_file(text_file: &TextFile) -> Result<()> {
         _ = file.lock();
 
         while result.is_ok() && line < text_file.text.len() {
-            let mut bytes: Vec<u8> = text_file.text[line].as_bytes().iter().cloned().collect();
-            bytes.push(10_u8);
-
-            if line == text_file.text.len() - 1 {
-                _ = bytes.pop();
-            }
-
-            let tmp_result = file.write(&bytes).err();
+            let tmp_result = file.write(&text_file.text[0].as_bytes()).err();
 
             match tmp_result {
                 Some(e) => result = Err(e),
@@ -1257,27 +1278,30 @@ pub fn read_file(output_file: &mut TextFile, file_path: &String) -> Result<()> {
     let result: Result<()>;
     let mut index: usize = 0;
 
-    *output_file = build_text_file("name".to_string(), "path".to_string());
+    let path_data: [String; 2] = seperate_path(&file_path);
+
+    let mut tmp_file =
+        build_cur_col_txt_file(path_data[1].clone(), path_data[0].clone(), CURSOR_COLOUR);
 
     match read_lines(&file_path) {
         Ok(lines) => {
-            let path_data: [String; 2] = seperate_path(&file_path);
-
-            output_file.path = path_data[0].clone();
-            output_file.name = path_data[1].clone();
-
             result = Ok(());
             for line in lines {
                 if let Ok(ip) = line {
-                    if output_file.text.len() > index {
-                        output_file.text[index] = ip;
+                    if tmp_file.text.len() > index {
+                        tmp_file.text[index] = ip;
                     } else {
-                        output_file.text.push(ip);
+                        tmp_file.text.push(ip);
                     }
 
+                    if tmp_file.text[index].chars().last() != Some('\n') {
+                        tmp_file.text[index].push('\n');
+                    }
                     index += 1;
                 }
             }
+
+            *output_file = tmp_file;
         }
         Err(e) => result = Err(e),
     }
