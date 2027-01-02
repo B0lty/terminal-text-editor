@@ -1244,44 +1244,21 @@ pub fn cursor_right(
 
 /// Writes/overwrites a text file with input data.
 pub fn write_file(text_file: &TextFile) -> Result<()> {
-    if text_file.text.len() > 1 {
-        let file_path = text_file.path.clone() + text_file.name.as_str();
-        let mut result: Result<()>;
-        let mut line: usize = 1;
-
-        let mut file = File::create(&file_path)?;
-        _ = file.lock();
-
-        result = file.write_all(text_file.text[0].as_bytes());
-
-        _ = file.unlock();
-
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .truncate(false)
-            .open(&file_path)?;
-        _ = file.lock();
-
-        while result.is_ok() && line < text_file.text.len() {
-            result = file.write_all(text_file.text[line].as_bytes());
-
-            line += 1;
-        }
-
-        _ = file.unlock();
-
-        result
-    } else if text_file.text.len() == 1 {
-        let file_path = text_file.path.clone() + text_file.name.as_str();
-
-        let mut file = File::create(file_path)?;
-        let result: Result<()> = file.write_all(text_file.text[0].as_bytes());
-
-        result
-    } else {
-        Err(std::io::Error::other("The given file is empty."))
+    if text_file.text.is_empty() {
+        return Err(eyre!("The given file is empty."));
     }
+
+    let file_path = text_file.path.clone() + text_file.name.as_str();
+    let mut file = File::create(&file_path)?;
+    _ = file.lock();
+
+    for line in &text_file.text {
+        file.write_all(line.as_bytes())?;
+    }
+
+    _ = file.unlock();
+
+    Ok(())
 }
 
 fn read_lines(file_path: &str) -> Result<Lines<BufReader<File>>> {
