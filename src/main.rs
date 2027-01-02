@@ -97,7 +97,8 @@ impl TextLine {
     }
 }
 
-static CURSOR_COLOUR: [u8; 3] = [66, 139, 255];
+static CURSOR_COLOUR_NOR: [u8; 3] = [66, 139, 255];
+static CURSOR_COLOUR_INS: [u8; 3] = [251, 84, 43];
 
 fn main() -> color_eyre::Result<()> {
     color_eyre::install()?;
@@ -109,7 +110,7 @@ fn main() -> color_eyre::Result<()> {
     let mut open_file: TextFile = build_cur_col_txt_file(
         "Test.txt".to_string(),
         "C:\\Users\\blank\\Downloads\\".to_string(),
-        CURSOR_COLOUR,
+        CURSOR_COLOUR_NOR,
     );
 
     open_file.text[0].push('\n');
@@ -145,7 +146,7 @@ fn main() -> color_eyre::Result<()> {
                 }
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
                     if typing_state == -1 {
-                        // Command mode
+                        // Command mode/ Invoke mode
                         match key.code {
                             KeyCode::Char(c) => {
                                 if !swapped_to_editing {
@@ -508,7 +509,7 @@ fn main() -> color_eyre::Result<()> {
                         }
                     }
                     if typing_state != -1 {
-                        // NOT Command mode
+                        // NOT Command mode/ Invoke mode
                         match key.code {
                             // Cursor movement for the open file
                             KeyCode::Left => {
@@ -742,6 +743,10 @@ fn main() -> color_eyre::Result<()> {
                 }
                 _ => {}
             }
+            match typing_state {
+                1 => open_file.cursor_colour = CURSOR_COLOUR_INS,
+                _ => open_file.cursor_colour = CURSOR_COLOUR_NOR,
+            }
         }
     })
 }
@@ -820,7 +825,7 @@ fn render(
     if typing_state >= &mut 1 {
         mode_text = String::from("--INSERT--");
     } else if typing_state == &mut -1 {
-        mode_text = String::from("--CMDMDE--");
+        mode_text = String::from("--INVOKE--");
     } else {
         mode_text = String::from("--NORMAL--");
     }
@@ -1275,8 +1280,11 @@ pub fn read_file(output_file: &mut TextFile, file_path: &String) -> Result<()> {
 
     let path_data: [String; 2] = seperate_path(&file_path);
 
-    let mut tmp_file =
-        build_cur_col_txt_file(path_data[1].clone(), path_data[0].clone(), CURSOR_COLOUR);
+    let mut tmp_file = build_cur_col_txt_file(
+        path_data[1].clone(),
+        path_data[0].clone(),
+        CURSOR_COLOUR_NOR,
+    );
 
     match read_lines(&file_path) {
         Ok(lines) => {
