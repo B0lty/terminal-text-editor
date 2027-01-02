@@ -49,13 +49,13 @@ impl TextFile {
             screen_scroll: Vec2 { x: 0, y: 0 },
         }
     }
-    
+
     fn insert_at_cursor(&mut self, text: &str) -> Result<()> {
         insert_text(&mut self.text, &self.cursor_pos, text)?;
         self.cursor_pos.x += text.len();
         Ok(())
     }
-    
+
     fn delete_selection(&mut self) -> Result<String> {
         if let Some(selection) = self.selected.take() {
             let value = remove_text(&mut self.text, &selection)?;
@@ -269,10 +269,9 @@ impl App {
 
     fn handle_event(&mut self, event: Event) -> color_eyre::Result<bool> {
         if let Some(key_event) = event.as_key_event() {
-            if key_event.is_press()
-                && self.on_key_press(key_event) {
-                    return Ok(true);
-                };
+            if key_event.is_press() && self.on_key_press(key_event) {
+                return Ok(true);
+            };
             if key_event.is_release() {
                 self.on_key_release(key_event);
             }
@@ -283,10 +282,12 @@ impl App {
 
     fn on_key_release(&mut self, key: KeyEvent) {
         if self.mode == Mode::Insert
-            && key.kind == KeyEventKind::Release && key.code == KeyCode::Char('i') {
-                self.swapped_to_editing = false;
-                self.mode = Mode::Insert;
-            }
+            && key.kind == KeyEventKind::Release
+            && key.code == KeyCode::Char('i')
+        {
+            self.swapped_to_editing = false;
+            self.mode = Mode::Insert;
+        }
     }
 
     fn on_key_press(&mut self, key: KeyEvent) -> bool {
